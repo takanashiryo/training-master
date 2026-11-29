@@ -159,7 +159,7 @@ bool transport_seek(Ptr world, float target,bool seek_audio=true) {
         if(current_world==world && song_animation_ready && std::fabs(delta)>.000001f &&
            !song_visual_control.transport(world,true,original_posteffect_event,GetTickCount64())) {
             log(LogLevel::Warn,"Post-effect cleanup before seek failed");
-            log(LogLevel::Debug,song_visual_control.error());
+            log(LogLevel::Warn,song_visual_control.error());
             return false;
         }
         fn<void(__fastcall*)(Ptr,const float*)>(native::addresses().timer_seek)(timer,&delta);
@@ -350,16 +350,20 @@ void __fastcall world_update_hook(Ptr world) {
         judgment_color_last_poll=0;
         requested_rate=1.f;
         const auto timer=field<Ptr>(world,216);
-        const bool ready=supported(world) && music_select_route.valid() && feeder_seen.load() && timer &&
-            field<Ptr>(timer,0)==image+native::addresses().game_timer_vtable;
+        const bool world_supported=supported(world);
+        const bool route_ready=music_select_route.valid();
+        const bool audio_ready=feeder_seen.load();
+        const bool check_timer=world_supported && route_ready && audio_ready;
+        const bool ready=check_timer && timer && field<Ptr>(timer,0)==image+native::addresses().game_timer_vtable;
         session.begin(read_track(world),ready,is_tainted(world));
         QueryPerformanceCounter(&last_qpc);
         if (debug_enabled()) {
             const auto metadata=session.snapshot();
             debug_log("Gameplay entered; music=%u session=%llu mode=%d difficulty=%u duration=%.3f supported=%d "
-                "music_select_id=%d audio_ready=%d timer_present=%d ready=%d",
+                "music_select_id=%d route_ready=%d audio_ready=%d timer_present=%d timer_valid=%s ready=%d",
                 metadata.track.music_id,static_cast<unsigned long long>(metadata.generation),field<int>(image,native::addresses().game_mode),
-                metadata.track.difficulty,metadata.track.duration,supported(world),music_select_route.process_id,feeder_seen.load(),timer!=0,ready);
+                metadata.track.difficulty,metadata.track.duration,world_supported,music_select_route.process_id,route_ready,
+                audio_ready,timer!=0,check_timer?(ready?"yes":"no"):"unchecked",metadata.ready);
         }
     }
     if (active && current_world==world && judgment_color_option) {
@@ -379,7 +383,7 @@ void __fastcall world_update_hook(Ptr world) {
             GameBackend backend(world); backend.reverse(false); backend.pause(true);
             const auto state=session.snapshot(); session.submit({state.generation,Action::Pause});
             log(LogLevel::Warn,"Post-effect cleanup after navigation failed");
-            log(LogLevel::Debug,song_visual_control.error());
+            log(LogLevel::Warn,song_visual_control.error());
         }
         if(!session.camera_requested()) { cursor_control.reset(); visual_control.reset(); }
         if(!lane_control.before_update(world)) lane_fault=true;

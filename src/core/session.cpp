@@ -58,7 +58,7 @@ void Session::begin(Track track, bool ready, bool previously_tainted) {
     state_.tainted = previously_tainted;
     state_.ready = ready && std::isfinite(state_.track.duration) && state_.track.duration > .05f;
     state_.out = state_.track.duration;
-    state_.message = state_.ready ? "Training is off" : "Track is not supported";
+    state_.message = state_.ready ? "Training is off" : "Training could not initialize for this track. See trainingmaster.log.";
     commands_.clear();
     rewind_from_=rewind_elapsed_=rewind_duration_=rewind_target_=0.f; rewind_muted_=loop_return_=rewind_reset_gauge_=false;
     scrub_target_=scrub_idle_=scrub_direction_=0.f;
@@ -329,7 +329,7 @@ bool Session::apply(const Command& c, Backend& b) {
         return true;
     }
     if (c.action == Action::Enable) {
-        if (!s.ready) { s.message = "Required game hooks are unavailable"; return true; }
+        if (!s.ready) return true;
         // Irreversible for this track, before any transport operation.
         if (!enable(b)) return false;
         s.message = "Practice track: results and upload disabled";

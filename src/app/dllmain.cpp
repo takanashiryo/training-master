@@ -7,11 +7,13 @@
 namespace {
 DWORD WINAPI start(void* module) {
     using training::LogLevel;
-    training::open_log(static_cast<HMODULE>(module));
+    const auto instance=static_cast<HMODULE>(module);
+    std::string config_error;
+    const bool preferences_loaded=training::initialize_preferences(instance,config_error);
+    training::open_log(instance,training::preferences().debug_logging());
     training::log(LogLevel::Info,std::string("Training Master ")+training::about::build_date+" starting");
     training::log(LogLevel::Debug,"Debug logging enabled");
-    std::string config_error;
-    if (!training::initialize_preferences(static_cast<HMODULE>(module),config_error)) training::log(LogLevel::Warn,config_error);
+    if (!preferences_loaded) training::log(LogLevel::Warn,config_error);
     else training::log(LogLevel::Debug,"Preferences initialized from trainingmaster.ini or defaults");
     const auto mh=MH_Initialize();
     training::debug_log("MinHook initialization: %s",MH_StatusToString(mh));

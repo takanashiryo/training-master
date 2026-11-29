@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace training {
@@ -32,10 +33,12 @@ public:
     bool load(const std::filesystem::path& path,std::string& error);
     bool save(const Preferences& value,std::string& error);
     Preferences snapshot() const;
+    bool debug_logging() const;
 private:
     bool write(const Preferences& value,std::string& error);
     mutable std::mutex mutex_;
     Preferences value_;
+    std::optional<bool> debug_logging_;
     std::filesystem::path path_;
 };
 PreferencesStore& preferences();

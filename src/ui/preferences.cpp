@@ -136,8 +136,10 @@ std::string hotkey_name(const OverlayHotkey& key) {
     return result;
 }
 Preferences PreferencesStore::snapshot() const { std::lock_guard lock(mutex_); return value_; }
+bool PreferencesStore::debug_logging() const { std::lock_guard lock(mutex_); return debug_logging_.value_or(false); }
 bool PreferencesStore::load(const std::filesystem::path& path,std::string& error) {
     std::lock_guard lock(mutex_); error.clear(); path_=path; value_={};
+    debug_logging_.reset();
     std::error_code ec;
     const bool exists=std::filesystem::exists(path_,ec);
     if(ec) { error="Cannot inspect trainingmaster.ini"; return false; }
@@ -176,6 +178,11 @@ bool PreferencesStore::load(const std::filesystem::path& path,std::string& error
         else if(section=="chartview" && key=="column")
             field=integer(text,value_.chart_column_measures,1,12);
         else if(section=="chartview" && key=="followplayback") field=boolean(text,value_.follow_playback);
+        else if(section=="dev" && key=="debug") {
+            bool enabled{};
+            field=boolean(text,enabled);
+            if(field) debug_logging_=enabled;
+        }
         if(!field) { ok=false; error="Invalid INI setting: "+section+"."+key+" (using default/previous valid value)"; }
     }
     if(input.bad()) { error="Cannot finish reading trainingmaster.ini"; return false; }
@@ -200,6 +207,8 @@ bool PreferencesStore::write(const Preferences& value,std::string& error) {
            <<"\nSize="<<counter_size_token(value.judgment_counter_size)
            <<"\n\n[ChartView]\nColumn="<<value.chart_column_measures
            <<"\nFollowPlayback="<<(value.follow_playback?"true":"false")<<'\n';
+        if(debug_logging_.has_value())
+            out<<"\n[Dev]\ndebug="<<(*debug_logging_?"true":"false")<<'\n';
         out.flush();
         if(!out) { out.close(); DeleteFileW(temporary.c_str()); error="Cannot write trainingmaster.ini"; return false; }
     }

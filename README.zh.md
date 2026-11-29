@@ -17,7 +17,7 @@
 
 启动游戏后按 `Insert` 打开界面
 
-在现有 `-k` 命令末尾加上 `--debug`，启用详细日志
+要启用详细日志，可在现有 `-k` 命令末尾加上 `--debug`，或在 `trainingmaster.ini` 的 `[Dev]` 节中设置 `debug=true`。
 
 ## 功能
 

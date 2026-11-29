@@ -991,7 +991,6 @@ void draw_controls(Session& session,const State& s) {
     if (ImGui::Checkbox(i18n::label("Enable training for this track"),&enabled)) send(enabled?Action::Enable:Action::Disable);
     ImGui::EndDisabled();
     if(s.enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s",i18n::text("Use Finish Immediately to exit training."));
-    if (!s.ready) ImGui::TextWrapped("%s",i18n::text("Unavailable: unsupported mode or missing native context. Load plugin before selecting a song. Check log."));
     if (s.message!="Training is off" &&
         s.message!="Practice track: results and upload disabled" &&
         s.message!="Training off; this track still cannot save results" &&

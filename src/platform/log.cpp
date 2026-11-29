@@ -24,8 +24,8 @@ bool debug_requested() {
     return requested;
 }
 }
-void open_log(HMODULE module) {
-    debug.store(debug_requested(),std::memory_order_relaxed);
+void open_log(HMODULE module,bool ini_debug) {
+    debug.store(ini_debug || debug_requested(),std::memory_order_relaxed);
     wchar_t name[32768]{};
     const auto length=GetModuleFileNameW(module,name,32768);
     {

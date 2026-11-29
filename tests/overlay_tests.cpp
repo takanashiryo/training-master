@@ -12,9 +12,13 @@
 
 namespace {
 struct TransportBackend final:training::Backend {
-    bool paused{},reversing{},finished{}; float cursor{};
+    bool paused{},reversing{},finished{},seek_fails{}; float cursor{};
     bool pause(bool value) override { paused=value; return true; }
-    bool seek(float value) override { cursor=value; return true; }
+    bool seek(float value) override {
+        if (seek_fails) return false;
+        cursor=value;
+        return true;
+    }
     bool rate(float) override { return true; }
     bool finish() override { finished=true; return true; }
     bool reverse(bool value) override { reversing=value; return true; }
@@ -135,6 +139,27 @@ int main() {
         track.info=info;
         auto pcm=std::make_shared<training::PcmClip>(); pcm->samples.resize(2,0.f);
         track.reverse_audio=std::make_shared<training::ReverseAsset>(pcm);
+        training::Session missing_context;
+        missing_context.begin(track,false);
+        check(render(missing_context).find("Training could not initialize for this track.")!=std::string::npos,
+              "a track with missing context must show its initialization error");
+        training::Session transport_failure;
+        TransportBackend failing_backend;
+        transport_failure.begin(track,true);
+        const auto generation=transport_failure.snapshot().generation;
+        transport_failure.submit({generation,training::Action::Enable});
+        failing_backend.seek_fails=true;
+        transport_failure.tick(10,false,failing_backend,.05f);
+        check(failing_backend.paused && transport_failure.suppress_result(),
+              "failed startup seek must pause gameplay and preserve result protection");
+        const auto transport_error=render(transport_failure);
+        check(transport_error.find("Transport failed; paused.")!=std::string::npos &&
+              transport_error.find("unsupported mode or missing native context")==std::string::npos &&
+              transport_error.find("Training could not initialize for this track.")==std::string::npos,
+              "failed startup seek must show the transport error without reporting a missing context");
+        activate_transport(transport_failure,"Finish Immediately");
+        transport_failure.tick(0,true,failing_backend);
+        check(failing_backend.finished,"a failed startup seek must keep Finish Immediately available");
         session.begin(track,true);
         const auto playing=render(session);
         check(playing.find("Training is off")==std::string::npos,"training-off explanation must not be displayed");

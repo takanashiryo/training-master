@@ -128,11 +128,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
     const bool reverse=std::wstring(command).find(L"--reverse")!=std::wstring::npos;
     const bool paused_preview=std::wstring(command).find(L"--paused")!=std::wstring::npos;
     const bool entry_preview=std::wstring(command).find(L"--entry-rewind")!=std::wstring::npos;
-    training::open_log(nullptr);
+    std::string config_error;
+    const bool preferences_loaded=training::initialize_preferences(nullptr,config_error);
+    training::open_log(nullptr,training::preferences().debug_logging());
     training::log(LogLevel::Info,"Training Master preview starting");
     training::log(LogLevel::Debug,"Debug logging enabled");
-    std::string config_error;
-    if (!training::initialize_preferences(nullptr,config_error)) training::log(LogLevel::Warn,config_error);
+    if (!preferences_loaded) training::log(LogLevel::Warn,config_error);
     else training::log(LogLevel::Debug,"Preview preferences initialized from trainingmaster.ini or defaults");
     WNDCLASSW wc{}; wc.hInstance=instance; wc.lpfnWndProc=proc; wc.lpszClassName=L"TrainingMasterPreview";
     RegisterClassW(&wc);

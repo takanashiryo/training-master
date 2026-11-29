@@ -20,6 +20,8 @@ int main() {
         check(store.load(path,error),"missing INI must create defaults beside requested path");
         check(store.snapshot()==Preferences{},"defaults are 1 second on each side and Insert");
         const auto defaults=read(path);
+        check(!store.debug_logging() && defaults.find("[Dev]")==std::string::npos,
+              "default preferences must omit the development section");
         check(defaults.find("\nOpacity=0.90\n")!=std::string::npos,"default opacity must include the trailing zero");
         check(defaults.find("\n[JudgementCounter]\nAlwaysShow=false\nSize=default\n")!=std::string::npos,
               "judgment counter defaults must be written in their own INI section");
@@ -38,6 +40,7 @@ int main() {
         PreferencesStore restarted;
         check(restarted.load(path,error) && restarted.snapshot()==changed,"restart must restore zero, fractional delay and chord");
         const auto bytes=read(path);
+        check(bytes.find("[Dev]")==std::string::npos,"preference edits must not add an absent debug setting");
         check(bytes.find("\nToggle=Ctrl+Alt+Shift+F9\n")!=std::string::npos &&
               bytes.find("\nCtrl=")==std::string::npos && bytes.find("\nAlt=")==std::string::npos && bytes.find("\nShift=")==std::string::npos,
               "saving a chord must write all modifiers in Toggle");
@@ -136,6 +139,17 @@ int main() {
             auto localized=changed; localized.language=language;
             check(store.save(localized,error) && restarted.load(path,error) && restarted.snapshot()==localized,"both language choices must round-trip");
         }
+        for(bool enabled:{true,false}) {
+            const std::string dev_section=enabled?"[Dev]\ndebug=true\n":"[Dev]\ndebug=false\n";
+            { std::ofstream out(path,std::ios::binary|std::ios::trunc); out<<dev_section; }
+            check(store.load(path,error) && store.debug_logging()==enabled,"explicit debug setting must load");
+            check(store.save(changed,error) && read(path).find(dev_section)!=std::string::npos &&
+                  restarted.load(path,error) && restarted.debug_logging()==enabled,
+                  "preference edits must preserve the explicit debug setting");
+        }
+        { std::ofstream out(path,std::ios::trunc); out<<"[Overlay]\nToggle=Insert\n"; }
+        check(store.load(path,error) && !store.debug_logging() && store.save(changed,error) &&
+              read(path).find("[Dev]")==std::string::npos,"reloading must recognize removal of the debug setting");
         check(!hotkey_name(changed.hotkey).empty() && !valid_overlay_key(VK_ESCAPE) && !valid_overlay_key(VK_CONTROL),"key naming and capture restrictions");
         std::filesystem::remove_all(directory);
         std::cout<<"INI defaults, Unicode path, persistence, malformed values and failed atomic saves passed\n"; return 0;

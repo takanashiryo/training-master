@@ -1,4 +1,5 @@
 #include "platform/log.hpp"
+#include "ui/preferences.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -13,7 +14,9 @@ void check(bool value,const char* failure) {
 
 void write_fixture() {
     using training::LogLevel;
-    training::open_log(nullptr);
+    std::string config_error;
+    training::initialize_preferences(nullptr,config_error);
+    training::open_log(nullptr,training::preferences().debug_logging());
     training::log(LogLevel::Info,"ordinary fixture message");
     training::log(LogLevel::Warn,"warning fixture message");
     training::log(LogLevel::Error,"error fixture message");
@@ -37,13 +40,14 @@ void launch(const std::filesystem::path& executable,const wchar_t* arguments) {
 }
 
 struct Fixture {
-    std::filesystem::path directory=std::filesystem::temp_directory_path()/
-        (L"training-log-"+std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::path directory;
     std::filesystem::path executable=directory/L"log fixture.exe";
     std::filesystem::path log=directory/L"trainingmaster.log";
+    std::filesystem::path ini=directory/L"trainingmaster.ini";
     ~Fixture() {
         std::error_code error;
         std::filesystem::remove(log,error);
+        std::filesystem::remove(ini,error);
         std::filesystem::remove(executable,error);
         std::filesystem::remove(directory,error);
     }
@@ -53,22 +57,39 @@ struct Fixture {
 int main(int argc,char** argv) {
     if (argc>1 && std::string_view(argv[1])=="--write-log") { write_fixture(); return 0; }
     try {
-        Fixture fixture;
         wchar_t self[32768]{};
         const auto length=GetModuleFileNameW(nullptr,self,32768);
         check(length && length<32768,"could not locate the logger test executable");
+        const auto directory=std::filesystem::path(self).parent_path();
+        Fixture fixture{directory/(L"training-log-"+std::to_wstring(GetCurrentProcessId()))};
         std::filesystem::create_directory(fixture.directory);
         std::filesystem::copy_file(self,fixture.executable);
-        const struct { const wchar_t* command; bool debug; } cases[]{
-            {L"\"log fixture.exe\" --write-log --debug",true},
-            {L"\"log fixture.exe\" --write-log",false},
-            {L"\"log fixture.exe\" --write-log \"--debug\"",true},
-            {L"\"log fixture.exe\" --write-log --debugger",false},
-            {L"\"log fixture.exe\" --write-log --debug=1",false},
-            {L"\"log fixture.exe\" --write-log \"a path with --debug inside\"",false},
-            {L"--debug --write-log",false}
+        constexpr auto ordinary=L"\"log fixture.exe\" --write-log";
+        constexpr auto with_debug=L"\"log fixture.exe\" --write-log --debug";
+        const struct { const wchar_t* command; const char* ini; bool debug; } cases[]{
+            {with_debug,nullptr,true},
+            {ordinary,nullptr,false},
+            {L"\"log fixture.exe\" --write-log \"--debug\"",nullptr,true},
+            {L"\"log fixture.exe\" --write-log --debugger",nullptr,false},
+            {L"\"log fixture.exe\" --write-log --debug=1",nullptr,false},
+            {L"\"log fixture.exe\" --write-log \"a path with --debug inside\"",nullptr,false},
+            {L"--debug --write-log",nullptr,false},
+            {ordinary,"[Dev]\ndebug=true\n",true},
+            {ordinary,"\xef\xbb\xbf[ dEv ]\r\n DeBuG = TRUE ; enable debug logging\r\n",true},
+            {ordinary,"[Dev]\ndebug=false\n",false},
+            {with_debug,"[Dev]\ndebug=false\n",true},
+            {ordinary,"[Dev]\ndebug=1\n",false},
+            {ordinary,"[Overlay]\ndebug=true\n",false}
         };
         for (const auto& scenario:cases) {
+            if(scenario.ini) {
+                std::ofstream output(fixture.ini,std::ios::binary|std::ios::trunc);
+                output<<scenario.ini;
+                output.close();
+                check(output.good(),"could not write the logger INI fixture");
+            } else {
+                std::filesystem::remove(fixture.ini);
+            }
             launch(fixture.executable,scenario.command);
             std::ifstream input(fixture.log);
             check(input.is_open(),"logger fixture did not create the log file");

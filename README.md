@@ -17,7 +17,7 @@ Put `trainingmaster.dll` and `trainingmaster.ini` into contents root or modules 
 
 Open game then press `Insert`
 
-Add `--debug` to the end of your existing `-k` command to enable detailed logs 
+To enable detailed logs, add `--debug` to the end of your existing `-k` command or set `debug=true` under `[Dev]` in `trainingmaster.ini`.
 
 ## Features
 
