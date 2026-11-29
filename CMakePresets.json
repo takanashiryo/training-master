@@ -1,10 +1,10 @@
 {
   "version": 3,
   "configurePresets": [
-    { "name": "windows-x64", "architecture": "x64", "binaryDir": "${sourceDir}/build", "cacheVariables": { "CMAKE_POLICY_VERSION_MINIMUM": "3.5" } },
-    { "name": "llvm-mingw-windows-x64", "generator": "Ninja", "binaryDir": "${sourceDir}/build-llvm-mingw", "toolchainFile": "${sourceDir}/cmake/toolchains/llvm-mingw-x64.cmake", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_POLICY_VERSION_MINIMUM": "3.5" } },
-    { "name": "linux-cross-windows-x64", "inherits": "llvm-mingw-windows-x64", "binaryDir": "${sourceDir}/build-linux-cross" },
-    { "name": "macos-cross-windows-x64", "inherits": "llvm-mingw-windows-x64", "binaryDir": "${sourceDir}/build-macos-cross" }
+    { "name": "windows-x64", "architecture": "x64", "binaryDir": "${sourceDir}/build/native", "cacheVariables": { "CMAKE_POLICY_VERSION_MINIMUM": "3.5" } },
+    { "name": "llvm-mingw-windows-x64", "generator": "Ninja", "binaryDir": "${sourceDir}/build/llvm-mingw", "toolchainFile": "${sourceDir}/cmake/toolchains/llvm-mingw-x64.cmake", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_POLICY_VERSION_MINIMUM": "3.5" } },
+    { "name": "linux-cross-windows-x64", "inherits": "llvm-mingw-windows-x64", "binaryDir": "${sourceDir}/build/linux-cross" },
+    { "name": "macos-cross-windows-x64", "inherits": "llvm-mingw-windows-x64", "binaryDir": "${sourceDir}/build/macos-cross" }
   ],
   "buildPresets": [
     { "name": "release", "configurePreset": "windows-x64", "configuration": "Release" },

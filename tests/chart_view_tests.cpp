@@ -295,7 +295,7 @@ int main() {
         state.generation=3; state.position=32; frame(state); frame(state);
         check(window->ScrollMax.x>7000,"new song must restore the configured duration after Fit");
         chart_preferences(8,true); frame(state); frame(state);
-        check(window->ScrollMax.x>2200 && window->ScrollMax.x<2400,"Option duration changes must apply to the current chart");
+        check(window->ScrollMax.x>2200 && window->ScrollMax.x<2400,"Preference duration changes must apply to the current chart");
         state.generation=4; frame(state); frame(state);
         check(window->ScrollMax.x>2200 && window->ScrollMax.x<2400,"configured duration must survive song changes");
         chart_preferences(12,true);

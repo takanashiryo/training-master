@@ -20,6 +20,7 @@ int main() {
         check(store.load(path,error),"missing INI must create defaults beside requested path");
         check(store.snapshot()==Preferences{},"defaults are 1 second on each side and Insert");
         const auto defaults=read(path);
+        check(defaults.find("\nOpacity=0.90\n")!=std::string::npos,"default opacity must include the trailing zero");
         check(defaults.find("\n[JudgementCounter]\nAlwaysShow=false\nSize=default\n")!=std::string::npos,
               "judgment counter defaults must be written in their own INI section");
         check(store.snapshot().background_opacity==.90f,"default background opacity must be 90 percent");
@@ -40,7 +41,7 @@ int main() {
         check(bytes.find("\nToggle=Ctrl+Alt+Shift+F9\n")!=std::string::npos &&
               bytes.find("\nCtrl=")==std::string::npos && bytes.find("\nAlt=")==std::string::npos && bytes.find("\nShift=")==std::string::npos,
               "saving a chord must write all modifiers in Toggle");
-        check(bytes.find("\nOpacity=")!=std::string::npos && bytes.find("\nBackgroundOpacity=")==std::string::npos &&
+        check(bytes.find("\nOpacity=0.37\n")!=std::string::npos && bytes.find("\nBackgroundOpacity=")==std::string::npos &&
               bytes.find("\nToggleKey=")==std::string::npos && bytes.find("\nDefaultColumnMeasures=")==std::string::npos,
               "saving must use the current INI keys");
         for(float invalid:{-1.f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()}) {
@@ -115,9 +116,15 @@ int main() {
             { std::ofstream out(path,std::ios::trunc); out<<"[ChartView]\nColumn="<<invalid<<'\n'; }
             check(!malformed.load(path,error) && malformed.snapshot().chart_column_measures==4,"invalid or fractional bar counts must fall back to 4");
         }
+        { std::ofstream out(path); out<<"[Overlay]\nOpacity=0.87654\n[Loop]\nStartBufferSeconds=1.23456\n"; }
+        check(store.load(path,error) && store.snapshot().background_opacity==.87654f,"legacy opacity precision must still load");
+        check(store.save(store.snapshot(),error) && read(path).find("\nOpacity=0.88\n")!=std::string::npos &&
+              restarted.load(path,error) && restarted.snapshot()==store.snapshot() && restarted.snapshot().loop_before==1.23456f,
+              "saving must round only opacity to two decimal places");
         for(float opacity:{0.f,1.f}) {
             auto boundary=changed; boundary.background_opacity=opacity;
-            check(store.save(boundary,error) && restarted.load(path,error) && restarted.snapshot()==boundary,
+            check(store.save(boundary,error) && read(path).find(opacity==0.f?"\nOpacity=0.00\n":"\nOpacity=1.00\n")!=std::string::npos &&
+                  restarted.load(path,error) && restarted.snapshot()==boundary,
                   "fully transparent and opaque values must round-trip");
         }
         for(int measures:{1,12}) {

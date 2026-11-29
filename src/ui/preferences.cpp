@@ -187,14 +187,14 @@ bool PreferencesStore::write(const Preferences& value,std::string& error) {
     {
         std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
         out.imbue(std::locale::classic());
-        out<<std::setprecision(std::numeric_limits<float>::max_digits10)
-           <<"; Training Master preferences. Changes in Option are saved immediately.\n"
+        out<<"; Training Master preferences. Changes in Preference are saved immediately.\n"
            <<"[Overlay]\n"
            <<"; Toggle accepts Insert, A-Z, 0-9, F1-F24 or a Windows virtual-key code (0xNN).\n"
            <<"; Use + to join optional Ctrl, Alt or Shift modifiers to the key (e.g. Ctrl+Alt+Shift+F9).\n"
            <<"Toggle="<<hotkey_token(value.hotkey)
            <<"\nLanguage="<<(value.language==i18n::Language::Chinese?"zh-CN":"en")
-           <<"\nOpacity="<<value.background_opacity
+           <<"\nOpacity="<<std::fixed<<std::setprecision(2)<<value.background_opacity
+           <<std::defaultfloat<<std::setprecision(std::numeric_limits<float>::max_digits10)
            <<"\n\n[Loop]\nStartBufferSeconds="<<value.loop_before<<"\nEndBufferSeconds="<<value.loop_after
            <<"\n\n[JudgementCounter]\nAlwaysShow="<<(value.always_show_judgment_counter?"true":"false")
            <<"\nSize="<<counter_size_token(value.judgment_counter_size)
@@ -216,8 +216,10 @@ bool PreferencesStore::save(const Preferences& value,std::string& error) {
         error="Invalid judgment counter size";
         return false;
     }
-    if(!write(value,error)) return false;
-    value_=value; return true;
+    auto saved=value;
+    saved.background_opacity=static_cast<float>(std::round(static_cast<double>(value.background_opacity)*100.0)/100.0);
+    if(!write(saved,error)) return false;
+    value_=saved; return true;
 }
 PreferencesStore& preferences() { static PreferencesStore store; return store; }
 bool initialize_preferences(HMODULE module,std::string& error) {

@@ -28,7 +28,7 @@ namespace {
 std::atomic<bool> status_failed{};
 std::atomic<bool> visible{false};
 bool options_open{};
-// A single palette shared by the main panel, Option and About. Keep ImGui's
+// A single palette shared by the main panel, Preference and About. Keep ImGui's
 // default metrics so the theme does not change layout or hit targets.
 void apply_theme() {
     ImGui::StyleColorsDark();
@@ -641,27 +641,14 @@ void draw_song_info(const Track& track) {
     ImGui::EndGroup();
     ImGui::Separator();
 }
-void draw_options(Session& session,bool focus=false) {
-    static std::string save_error;
-    if(!visible || !options_open) { capturing_hotkey=false; return; }
-    const auto display=ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos({display.x*.5f,display.y*.5f},ImGuiCond_FirstUseEver,{.5f,.5f});
-    ImGui::SetNextWindowSize({360,0},ImGuiCond_Appearing);
-    ImGui::SetNextWindowSizeConstraints({360,0},{360,10000});
-    ImGui::SetNextWindowBgAlpha(preferences().snapshot().background_opacity);
-    if(focus) ImGui::SetNextWindowFocus();
-    if(!ImGui::Begin(i18n::label("Option"),&options_open,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoCollapse)) {
-        capturing_hotkey=false; ImGui::End(); return;
-    }
-    if(capturing_hotkey) {
-        DWORD foreground_pid{}; GetWindowThreadProcessId(GetForegroundWindow(),&foreground_pid);
-        if(foreground_pid!=GetCurrentProcessId() || !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) capturing_hotkey=false;
-    }
-    auto value=preferences().snapshot();
+void option_hint(const char* label) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("%s",i18n::text(label));
+    ImGui::PopTextWrapPos();
+}
+bool draw_general_options(Preferences& value) {
     bool changed=false;
-    section("Interface");
     ImGui::TextUnformatted(i18n::text("Language"));
-    ImGui::SetNextItemWidth(-1);
     const char* languages[]{"English","中文"};
     if(ImGui::BeginCombo("##language",languages[static_cast<int>(value.language)])) {
         for(int index=0;index<2;++index) {
@@ -673,83 +660,136 @@ void draw_options(Session& session,bool focus=false) {
         }
         ImGui::EndCombo();
     }
+    ImGui::Spacing();
     ImGui::TextUnformatted(i18n::text("Background opacity"));
-    ImGui::SetNextItemWidth(-1);
     float opacity_percent=value.background_opacity*100.f;
     if(ImGui::SliderFloat("##background-opacity",&opacity_percent,0.f,100.f,"%.0f%%",ImGuiSliderFlags_AlwaysClamp)) {
         value.background_opacity=opacity_percent*.01f; changed=true;
     }
 
-    section("Judgment counter");
-    changed|=ImGui::Checkbox(i18n::label("Always show judgment counter"),&value.always_show_judgment_counter);
-    ImGui::TextUnformatted(i18n::text("Size"));
-    constexpr std::pair<const char*,JudgmentCounterSize> counter_sizes[]{
-        {"Default",JudgmentCounterSize::Default},{"Large",JudgmentCounterSize::Large},{"Extra large",JudgmentCounterSize::ExtraLarge}};
-    for(const auto& [label,size]:counter_sizes) {
-        if(size!=JudgmentCounterSize::Default) ImGui::SameLine();
-        const bool selected=value.judgment_counter_size==size;
-        if(ImGui::RadioButton(i18n::label(label),selected) && !selected) {
-            value.judgment_counter_size=size;
-            changed=true;
-        }
-    }
-
-    section("Keyboard shortcut");
-    ImGui::TextUnformatted(i18n::text("Overlay hotkey"));
+    ImGui::Spacing();
+    ImGui::TextUnformatted(i18n::text("Show / hide overlay"));
     const auto label=capturing_hotkey?std::string(i18n::text("Press a key... (Esc cancels)")):hotkey_name(value.hotkey);
     if(ImGui::Button((label+"###overlay-hotkey").c_str(),{-1,0})) {
         captured_hotkey=0; capturing_hotkey=true;
         for(unsigned i=0;i<capture_keys.size();++i) capture_keys[i]=(GetAsyncKeyState(static_cast<int>(i))&0x8000)!=0;
     }
-    ImGui::TextDisabled("%s",i18n::text("Ctrl / Alt / Shift combinations supported."));
-
-    section("Chart View");
+    option_hint("Ctrl / Alt / Shift combinations supported.");
+    return changed;
+}
+bool draw_chart_options(Preferences& value) {
     ImGui::TextUnformatted(i18n::text("Default measures per column"));
-    ImGui::SetNextItemWidth(-1);
-    changed|=ImGui::SliderInt("##default-column-measures",&value.chart_column_measures,1,12,i18n::text("%d measures / column"),ImGuiSliderFlags_AlwaysClamp);
+    bool changed=ImGui::SliderInt("##default-column-measures",&value.chart_column_measures,1,12,i18n::text("%d measures / column"),ImGuiSliderFlags_AlwaysClamp);
+    ImGui::Spacing();
     changed|=ImGui::Checkbox(i18n::label("Follow playback"),&value.follow_playback);
+    return changed;
+}
+bool draw_counter_options(Preferences& value) {
+    bool changed=ImGui::Checkbox(i18n::label("Show when the overlay is hidden"),&value.always_show_judgment_counter);
+    option_hint("The counter is visible only during a track.");
+    ImGui::Spacing();
+    ImGui::TextUnformatted(i18n::text("Size"));
+    constexpr std::pair<const char*,JudgmentCounterSize> sizes[]{
+        {"Default 100%",JudgmentCounterSize::Default},{"Large 150%",JudgmentCounterSize::Large},{"Extra large 200%",JudgmentCounterSize::ExtraLarge}};
+    const auto& style=ImGui::GetStyle();
+    const float row_end=ImGui::GetCursorScreenPos().x+ImGui::GetContentRegionAvail().x;
+    for(const auto& [label,size]:sizes) {
+        const float width=ImGui::GetFrameHeight()+style.ItemInnerSpacing.x+ImGui::CalcTextSize(i18n::text(label)).x;
+        if(size!=JudgmentCounterSize::Default && ImGui::GetItemRectMax().x+style.ItemSpacing.x+width<=row_end)
+            ImGui::SameLine();
+        if(ImGui::RadioButton(i18n::label(label),value.judgment_counter_size==size) && value.judgment_counter_size!=size) {
+            value.judgment_counter_size=size;
+            changed=true;
+        }
+    }
+    return changed;
+}
+bool draw_loop_options(Preferences& value) {
+    ImGui::TextUnformatted(i18n::text("Buffer before IN (s)"));
+    bool changed=ImGui::InputFloat("##start-buffer",&value.loop_before,.5f,5.f,"%.2f");
+    ImGui::Spacing();
+    ImGui::TextUnformatted(i18n::text("Buffer after OUT (s)"));
+    changed|=ImGui::InputFloat("##end-buffer",&value.loop_after,.5f,5.f,"%.2f");
+    option_hint("Set either buffer to 0 to turn it off. Playback stays within the track.");
+    return changed;
+}
+bool read_option_hotkey(OverlayHotkey& hotkey) {
+    auto captured=captured_hotkey.exchange(0);
+    for(unsigned key=VK_BACK;!captured && key<capture_keys.size();++key) {
+        const bool down=(GetAsyncKeyState(static_cast<int>(key))&0x8000)!=0;
+        const bool pressed=down && !capture_keys[key]; capture_keys[key]=down;
+        if(!pressed) continue;
+        if(key==VK_ESCAPE) captured=key;
+        else if(valid_overlay_key(key)) captured=key|((GetAsyncKeyState(VK_CONTROL)&0x8000)?256u:0u)|
+            ((GetAsyncKeyState(VK_MENU)&0x8000)?512u:0u)|((GetAsyncKeyState(VK_SHIFT)&0x8000)?1024u:0u);
+    }
+    if(!captured) return false;
+    capturing_hotkey=false;
+    if(captured==VK_ESCAPE) return false;
+    hotkey={captured&255,(captured&256)!=0,(captured&512)!=0,(captured&1024)!=0};
+    wait_hotkey_release=true;
+    return true;
+}
+void draw_options(Session& session,bool focus=false) {
+    static std::string save_error;
+    if(!visible || !options_open) { capturing_hotkey=false; return; }
+    const auto display=ImGui::GetIO().DisplaySize;
+    const ImVec2 maximum{std::max(1.f,display.x-16),std::max(1.f,display.y-16)};
+    ImGui::SetNextWindowPos({display.x*.5f,display.y*.5f},ImGuiCond_FirstUseEver,{.5f,.5f});
+    ImGui::SetNextWindowSize({std::min(520.f,maximum.x),std::min(300.f,maximum.y)},ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints({std::min(340.f,maximum.x),std::min(220.f,maximum.y)},maximum);
+    auto value=preferences().snapshot();
+    ImGui::SetNextWindowBgAlpha(value.background_opacity);
+    if(focus) ImGui::SetNextWindowFocus();
+    if(!ImGui::Begin(i18n::label("Preference"),&options_open,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse)) {
+        capturing_hotkey=false; ImGui::End(); return;
+    }
+    struct Tab { const char* label; bool (*draw)(Preferences&); };
+    static constexpr Tab tabs[]{{"General",draw_general_options},{"Chart",draw_chart_options},
+                                {"Judgment counter",draw_counter_options},{"Loop",draw_loop_options}};
+    const Tab* selected=&tabs[0];
+    const auto& style=ImGui::GetStyle();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{style.FramePadding.x+5.f,style.FramePadding.y+2.f});
+    if(ImGui::BeginTabBar("option-tabs",ImGuiTabBarFlags_DrawSelectedOverline|ImGuiTabBarFlags_FittingPolicyScroll)) {
+        for(const auto& tab:tabs) {
+            const bool active=ImGui::BeginTabItem(i18n::label(tab.label));
+            if(tab.draw!=draw_general_options && (ImGui::IsItemClicked() || ImGui::IsItemActivated())) capturing_hotkey=false;
+            if(active) { selected=&tab; ImGui::EndTabItem(); }
+        }
+        ImGui::EndTabBar();
+    }
+    ImGui::PopStyleVar();
 
-    section("Loop buffer");
-    if(ImGui::BeginTable("##loop-buffers",2,ImGuiTableFlags_SizingStretchSame)) {
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted(i18n::text("Start buffer (s)"));
-        ImGui::SetNextItemWidth(-1);
-        changed|=ImGui::InputFloat("##start-buffer",&value.loop_before,.5f,5.f,"%.2f");
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted(i18n::text("End buffer (s)"));
-        ImGui::SetNextItemWidth(-1);
-        changed|=ImGui::InputFloat("##end-buffer",&value.loop_after,.5f,5.f,"%.2f");
-        ImGui::EndTable();
+    const float width=ImGui::GetContentRegionAvail().x;
+    const float close_width=std::min(80.f,width);
+    const float error_width=std::max(1.f,width-close_width-style.ItemSpacing.x);
+    const auto error=i18n::message(save_error);
+    const float footer=std::max(ImGui::GetFrameHeight(),ImGui::CalcTextSize(error.c_str(),nullptr,false,error_width).y);
+    bool changed=false;
+    if(ImGui::BeginChild(selected->label,{0,-(footer+2*style.ItemSpacing.y+1.f)})) {
+        ImGui::Spacing();
+        ImGui::PushItemWidth(-FLT_MIN);
+        changed=selected->draw(value);
+        ImGui::PopItemWidth();
     }
-    ImGui::TextDisabled("%s",i18n::text("0 = no buffer. Clamped to the track."));
-    if(capturing_hotkey) {
-        const auto captured=captured_hotkey.exchange(0);
-        if(captured==VK_ESCAPE) capturing_hotkey=false;
-        else if(captured) {
-            value.hotkey={captured&255,(captured&256)!=0,(captured&512)!=0,(captured&1024)!=0};
-            capturing_hotkey=false; wait_hotkey_release=true; changed=true;
-        }
+    ImGui::EndChild();
+    ImGui::Separator();
+    const float close_x=ImGui::GetCursorPosX()+width-close_width;
+    if(!error.empty()) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+error_width);
+        ImGui::TextColored({1,.35f,.25f,1},"%s",error.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::SameLine();
     }
+    ImGui::SetCursorPosX(close_x);
+    if(ImGui::Button(i18n::label("Close"),{close_width,0})) options_open=false;
     if(capturing_hotkey) {
-        for(unsigned key=VK_BACK;key<256;++key) {
-            const bool down=(GetAsyncKeyState(static_cast<int>(key))&0x8000)!=0;
-            const bool pressed=down && !capture_keys[key]; capture_keys[key]=down;
-            if(!pressed) continue;
-            if(key==VK_ESCAPE) { capturing_hotkey=false; break; }
-            if(!valid_overlay_key(key)) continue;
-            value.hotkey={key,(GetAsyncKeyState(VK_CONTROL)&0x8000)!=0,
-                (GetAsyncKeyState(VK_MENU)&0x8000)!=0,(GetAsyncKeyState(VK_SHIFT)&0x8000)!=0};
-            capturing_hotkey=false; wait_hotkey_release=true; changed=true; break;
-        }
+        DWORD foreground_pid{}; GetWindowThreadProcessId(GetForegroundWindow(),&foreground_pid);
+        if(!options_open || selected->draw!=draw_general_options || (game_window && foreground_pid!=GetCurrentProcessId()) ||
+           !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) capturing_hotkey=false;
+        else changed|=read_option_hotkey(value.hotkey);
     }
     if(changed && preferences().save(value,save_error)) session.set_loop_buffers(value.loop_before,value.loop_after);
-    if(!save_error.empty()) {
-        ImGui::PushTextWrapPos(0);
-        ImGui::TextColored({1,.35f,.25f,1},"%s",i18n::message(save_error).c_str());
-        ImGui::PopTextWrapPos();
-    }
-    if(ImGui::Button(i18n::label("Close"))) options_open=false;
-    if(!options_open) capturing_hotkey=false;
     ImGui::End();
 }
 void draw_about() {
@@ -1001,7 +1041,7 @@ void draw_panel(Session& session) {
     if (!expanded) { ImGui::End(); draw_options(session); return; }
     bool show_about=false,show_shortcuts=false,focus_options=false;
     if (ImGui::BeginMenuBar()) {
-        if(ImGui::MenuItem(i18n::label("Option"))) { options_open=true; focus_options=true; }
+        if(ImGui::MenuItem(i18n::label("Preference"))) { options_open=true; focus_options=true; }
         show_shortcuts=ImGui::MenuItem(i18n::label("Shortcut"));
         show_about=ImGui::MenuItem(i18n::label("About"));
         ImGui::EndMenuBar();
@@ -1155,6 +1195,7 @@ void frame_imgui(Session& session) {
 LRESULT input_imgui(HWND window,UINT message,WPARAM wparam,LPARAM lparam,bool& consumed) {
     consumed=false;
     if (!ImGui::GetCurrentContext()) return 0;
+    if(message==WM_KILLFOCUS) capturing_hotkey=false;
     const bool open=visible.load();
     const bool key_message=message==WM_KEYDOWN || message==WM_KEYUP || message==WM_SYSKEYDOWN || message==WM_SYSKEYUP;
     const bool key_down=message==WM_KEYDOWN || message==WM_SYSKEYDOWN;

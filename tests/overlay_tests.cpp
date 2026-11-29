@@ -32,7 +32,7 @@ void only_message(const std::string& text,const char* expected) {
         if (start==std::string::npos) continue;
         line=line.substr(start,line.find_last_not_of(" \t\r")-start+1);
         auto menu=line; menu.erase(std::remove_if(menu.begin(),menu.end(),[](char c){return c==' ' || c=='[' || c==']';}),menu.end());
-        if (line=="Training Master" || menu=="About" || menu=="Option" || menu=="Shortcut" || menu=="OptionShortcutAbout") continue;
+        if (line=="Training Master" || menu=="About" || menu=="Preference" || menu=="Shortcut" || menu=="PreferenceShortcutAbout") continue;
         check(line==expected,("idle/error panel unexpected text: "+line).c_str()); ++count;
     }
     check(count==1,"specified message must be rendered exactly once");
@@ -78,6 +78,25 @@ void activate_transport(training::Session& session,const char* id) {
     check(controls!=nullptr,"transport control window must exist");
     const auto item=controls->GetID(training::i18n::label(id));
     ImGui::ActivateItemByID(item); render(session);
+}
+
+ImGuiWindow* option_body(ImGuiWindow* options) {
+    for(auto* window:ImGui::GetCurrentContext()->Windows)
+        if(window->Active && window->ParentWindow==options && (window->Flags&ImGuiWindowFlags_ChildWindow)) return window;
+    throw std::runtime_error("selected options page must have a visible body");
+}
+void click_option_slider(training::Session& session,ImGuiWindow* body,float fraction) {
+    const auto thumb=ImGui::GetColorU32(ImGuiCol_SliderGrab);
+    for(const auto& vertex:body->DrawList->VtxBuffer) {
+        if(vertex.col!=thumb) continue;
+        const float x=body->WorkRect.Min.x+fraction*body->WorkRect.GetWidth();
+        auto& io=ImGui::GetIO();
+        io.AddMousePosEvent(x,vertex.pos.y+2.f); render(session);
+        io.AddMouseButtonEvent(0,true); render(session);
+        io.AddMouseButtonEvent(0,false); render(session);
+        return;
+    }
+    throw std::runtime_error("options slider thumb missing");
 }
 
 }
@@ -312,52 +331,121 @@ int main() {
         check(panel!=nullptr,"main overlay window must exist");
         const auto menu=ImHashStr("##MenuBar",0,panel->ID);
         info->title="Test song & title";
-        ImGui::ActivateItemByID(ImHashStr(training::i18n::label("Option"),0,menu));
-        const auto option=render(session);
-        check(option.find("Background opacity")!=std::string::npos && option.find("90%")!=std::string::npos,
-              "Option must expose background opacity as a percentage with a 90 percent default");
-        auto* options=ImGui::FindWindowByName(training::i18n::label("Option"));
-        check(options!=nullptr,"Option window must open");
-        check(option.find("Default measures per column")!=std::string::npos && option.find("4 measures / column")!=std::string::npos &&
-              option.find("Follow playback")!=std::string::npos,"Option must expose chart defaults and follow switch");
-        ImGui::ActivateItemByID(options->GetID(training::i18n::label("Follow playback"))); render(session);
-        training::PreferencesStore restarted;
-        check(!training::preferences().snapshot().follow_playback && restarted.load(config,config_error) && !restarted.snapshot().follow_playback,
-              "Option follow switch must save immediately and survive reload");
-        ImGui::ActivateItemByID(options->GetID(training::i18n::label("Follow playback"))); render(session);
-        check(training::preferences().snapshot().follow_playback,"Option must also reenable following");
-        check(option.find("Always show judgment counter")!=std::string::npos,"Option must expose judgment counter visibility");
-        for(const char* label:{"Size","Default","Large","Extra large"})
-            check(option.find(label)!=std::string::npos,"Option must display the three counter size presets");
-        ImGui::ActivateItemByID(options->GetID(training::i18n::label("Extra large"))); render(session);
-        check(restarted.load(config,config_error) && restarted.snapshot().judgment_counter_size==training::JudgmentCounterSize::ExtraLarge,
-              "selecting a counter size preset from Option must persist it");
-        ImGui::ActivateItemByID(options->GetID(training::i18n::label("Default"))); render(session);
-        check(training::preferences().snapshot().judgment_counter_size==training::JudgmentCounterSize::Default,
-              "Option must restore the default counter size");
-        ImGui::ActivateItemByID(options->GetID(training::i18n::label("Always show judgment counter"))); render(session);
-        check(training::preferences().snapshot().always_show_judgment_counter && restarted.load(config,config_error) && restarted.snapshot().always_show_judgment_counter,
-              "Option counter switch must save immediately and survive reload");
-        ImGui::ActivateItemByID(options->GetID(training::i18n::label("Always show judgment counter"))); render(session);
-        check(!training::preferences().snapshot().always_show_judgment_counter,"counter always-show can be disabled");
-        check(option.find("Language")!=std::string::npos && option.find("English")!=std::string::npos,"Option must expose an English-default language selector");
-        ImGui::ActivateItemByID(options->GetID("##language")); render(session);
+        const auto open_options=[&](training::Session& current) {
+            ImGui::ActivateItemByID(ImHashStr(training::i18n::label("Preference"),0,menu));
+            render(current);
+            return render(current);
+        };
+        const auto general=open_options(session);
+        auto* options=ImGui::FindWindowByName(training::i18n::label("Preference"));
+        check(options && options->Size.x==520 && options->Size.y==300,"Preference must open at its default size");
+        check(general.find("Language")!=std::string::npos && general.find("English")!=std::string::npos &&
+              general.find("Background opacity")!=std::string::npos && general.find("90%")!=std::string::npos &&
+              general.find("Buffer before IN")==std::string::npos,"General must open first with the current preferences");
+        const auto tabs=options->GetID("option-tabs");
+        const auto select_tab=[&](const char* tab) {
+            ImGui::ActivateItemByID(ImHashStr(training::i18n::label(tab),0,tabs));
+            render(session);
+            return render(session);
+        };
+        const auto activate_option=[&](const char* label) {
+            ImGui::ActivateItemByID(option_body(options)->GetID(training::i18n::label(label)));
+            return render(session);
+        };
+        const auto close_options=[&] {
+            ImGui::ActivateItemByID(options->GetID(training::i18n::label("Close")));
+            render(session); render(session);
+            check(!options->Active,"Close must dismiss the options window");
+        };
+        const auto persisted=[&] {
+            training::PreferencesStore restarted;
+            check(restarted.load(config,config_error),"saved preferences must reload");
+            check(restarted.snapshot()==training::preferences().snapshot(),"active values must match the INI");
+            return restarted.snapshot();
+        };
+
+        click_option_slider(session,option_body(options),.55f);
+        check(persisted().background_opacity>.50f && persisted().background_opacity<.60f,"opacity slider must save the percentage");
+        const auto record_key=[&](WPARAM key) {
+            bool consumed=false;
+            training::input_imgui(nullptr,WM_KEYDOWN,key,0,consumed);
+            check(consumed,"recording must consume the key");
+        };
+        activate_option("###overlay-hotkey"); record_key(VK_ESCAPE); render(session);
+        check(persisted().hotkey.key==VK_INSERT,"Escape must cancel recording");
+        activate_option("###overlay-hotkey"); record_key(VK_F9); render(session);
+        check(persisted().hotkey.key==VK_F9,"the recorded hotkey must persist");
+        activate_option("###overlay-hotkey");
+        select_tab("Chart");
+        check(select_tab("General").find("Esc cancels")==std::string::npos && persisted().hotkey.key==VK_F9,"changing tabs must cancel recording");
+        activate_option("###overlay-hotkey");
+        ImGui::FocusWindow(ImGui::FindWindowByName("###Training Master")); render(session);
+        check(render(session).find("Esc cancels")==std::string::npos && persisted().hotkey.key==VK_F9,"loss of focus must cancel recording");
+        open_options(session); activate_option("###overlay-hotkey");
+        close_options(); open_options(session);
+        check(render(session).find("Esc cancels")==std::string::npos,"closing must cancel recording");
+        const auto chart=select_tab("Chart");
+        check(chart.find("4 measures / column")!=std::string::npos && chart.find("Follow playback")!=std::string::npos,
+              "Chart must expose both chart defaults");
+        click_option_slider(session,option_body(options),.75f);
+        check(persisted().chart_column_measures>4,"the chart slider must save the selected measures");
+        const auto file_lock=CreateFileW(config.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        check(file_lock!=INVALID_HANDLE_VALUE,"fixture must lock the preference file");
+        activate_option("Follow playback"); CloseHandle(file_lock);
+        check(render(session).find("Cannot save trainingmaster.ini (Windows error")!=std::string::npos && persisted().follow_playback,
+              "failed writes must show a footer error and preserve the preference");
+        activate_option("Follow playback");
+        check(!persisted().follow_playback && render(session).find("Cannot save")==std::string::npos,"a successful edit must clear the error");
+        activate_option("Follow playback");
+        check(persisted().follow_playback,"chart following must be reversible");
+
+        const auto counter_page=select_tab("Judgment counter");
+        for(const char* label:{"Show when the overlay is hidden","Default 100%","Large 150%","Extra large 200%"})
+            check(counter_page.find(label)!=std::string::npos,"counter labels must explain visibility and scaling");
+        activate_option("Extra large 200%");
+        check(persisted().judgment_counter_size==training::JudgmentCounterSize::ExtraLarge,"counter size must persist");
+        activate_option("Default 100%"); activate_option("Show when the overlay is hidden");
+        check(persisted().always_show_judgment_counter && persisted().judgment_counter_size==training::JudgmentCounterSize::Default,
+              "the visibility switch and default counter size must persist");
+        activate_option("Show when the overlay is hidden");
+
+        const auto loop=select_tab("Loop");
+        check(loop.find("Buffer before IN (s)")<loop.find("Buffer after OUT (s)") && loop.find("Playback stays within the track.")!=std::string::npos,
+              "Loop must explain both buffers in playback order");
+        for(const auto* input:{"##start-buffer","##end-buffer"}) {
+            ImGui::ActivateItemByID(ImHashStr("+",0,option_body(options)->GetID(input))); render(session);
+        }
+        check(persisted().loop_before==1.5f && persisted().loop_after==1.5f &&
+              session.snapshot().loop_before==1.5f && session.snapshot().loop_after==1.5f,"both buffers must apply to the current session");
+        close_options();
+        training::Session waiting;
+        check(open_options(waiting).find("Buffer before IN")!=std::string::npos,"reopening without a track must restore the last tab");
+        select_tab("General");
+        ImGui::SetWindowSize("###Preference",{350,220});
+        render(session); render(session);
+        auto* compact_body=option_body(options);
+        check(compact_body->ScrollMax.y>0 && options->ScrollMax.y==0,"a short window must scroll the page body only");
+        const auto footer_edge=compact_body->Pos.y+compact_body->Size.y;
+        ImGui::SetScrollY(compact_body,compact_body->ScrollMax.y); render(session);
+        check(compact_body->Scroll.y>0 && compact_body->Pos.y+compact_body->Size.y==footer_edge &&
+              footer_edge<options->InnerClipRect.Max.y-ImGui::GetFrameHeight(),"scrolling must leave room for the fixed footer");
+        ImGui::SetWindowSize("###Preference",{520,300}); render(session); render(session);
+
+        activate_option("##language");
         ImGuiWindow* combo{};
         for(auto* window:ImGui::GetCurrentContext()->Windows)
             if(window->Active && std::string_view(window->Name).starts_with("##Combo_")) combo=window;
         check(combo!=nullptr,"language selector must open");
         ImGui::ActivateItemByID(combo->GetID("中文")); render(session);
-        check(training::preferences().snapshot().language==training::i18n::Language::Chinese &&
-              restarted.load(config,config_error) && restarted.snapshot().language==training::i18n::Language::Chinese,
-              "selecting Chinese must save immediately and survive reload");
+        check(persisted().language==training::i18n::Language::Chinese,"selecting Chinese must save immediately");
         const auto chinese=render(session);
-        for(const char* expected:{"训练大师","选项","语言","大小","超大","默认每列小节数","播放控制","立即结束","曲目 ID"})
-            check(chinese.find(expected)!=std::string::npos,"Chinese UI must translate menu, options, controls and metadata labels");
-        check(ImGui::FindWindowByName("###Training Master")==panel,
-              "Chinese title must retain the main window identity");
-        check(chinese.find("每列 4 小节")!=std::string::npos,"Chinese slider units must be localized");
-        check(ImGui::FindWindowByName(training::i18n::label("Option"))==options,"language switching must preserve the Option window ID");
-        ImGui::ActivateItemByID(options->GetID(training::i18n::label("Close"))); render(session);
+        for(const char* expected:{"训练大师","偏好设置","通用","语言","判定计数器","循环","播放控制","立即结束","曲目 ID"})
+            check(chinese.find(expected)!=std::string::npos,"Chinese UI must translate tabs, options and training controls");
+        check(ImGui::FindWindowByName("###Training Master")==panel && ImGui::FindWindowByName(training::i18n::label("Preference"))==options,
+              "switching languages must preserve both windows");
+        check(select_tab("Chart").find("小节")!=std::string::npos && select_tab("Judgment counter").find("超大 200%")!=std::string::npos,
+              "translated tabs must retain their behavior and units");
+        close_options();
         // English IDs must remain usable for translated controls.
         session.begin(track,true); render(session);
         activate_transport(session,"Enable training for this track"); session.tick(0,true,backend);

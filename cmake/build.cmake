@@ -28,7 +28,20 @@ foreach(index RANGE 0 ${last_arg})
     set(${pending} "${arg}")
     set(pending "")
   elseif(arg STREQUAL "--help" OR arg STREQUAL "-h")
-    message("Usage: build.bat [CMake configure options]\n       bash build.sh [CMake configure options]\n\nEnvironment:\n  BUILD_TOOLCHAIN  auto (default), native, or llvm-mingw\n  LLVM_MINGW_ROOT  LLVM MinGW installation directory (or put its bin on PATH)\n  BUILD_DIR        Build directory; -B also overrides it\n  BUILD_CONFIG     Release (default), Debug, RelWithDebInfo, or MinSizeRel\n  BUILD_JOBS       Positive parallel job count (default: at most 2)\n\nWindows defaults to native Visual Studio; other hosts cross-compile with LLVM\nMinGW and Ninja. All hosts produce Windows x64 binaries. -G and -A are accepted.\nRelative build paths are resolved against the repository, regardless of cwd.\nUse a separate build directory for each toolchain/generator.")
+    message([=[Usage: build.bat [CMake configure options]
+       bash build.sh [CMake configure options]
+
+Environment:
+  BUILD_TOOLCHAIN  auto (default), native, or llvm-mingw
+  LLVM_MINGW_ROOT  LLVM MinGW installation directory (or put its bin on PATH)
+  BUILD_DIR        Directory under build/ (e.g. build/custom). -B takes priority.
+  BUILD_CONFIG     Release (default), Debug, RelWithDebInfo, or MinSizeRel
+  BUILD_JOBS       Positive parallel job count (default: at most 2)
+
+Windows defaults to native Visual Studio; other hosts cross-compile with LLVM
+MinGW and Ninja. All hosts produce Windows x64 binaries. -G and -A are accepted.
+Each host/toolchain reuses its default directory under build/. Relative paths
+are resolved from the repository root. For another generator use -B build/<name>.]=])
     return()
   elseif(arg STREQUAL "-B")
     set(pending build_dir)
@@ -84,20 +97,22 @@ endif()
 if(NOT toolchain MATCHES "^(native|llvm-mingw)$")
   message(FATAL_ERROR "BUILD_TOOLCHAIN must be auto, native, or llvm-mingw")
 endif()
-if(NOT build_dir)
+set(build_root "${project_root}/build")
+if(build_dir STREQUAL "")
   if(toolchain STREQUAL "native")
-    set(build_dir build)
+    set(build_dir "${build_root}/native")
   elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
-    set(build_dir build-linux-cross)
+    set(build_dir "${build_root}/linux-cross")
   elseif(CMAKE_HOST_APPLE)
-    set(build_dir build-macos-cross)
+    set(build_dir "${build_root}/macos-cross")
   else()
-    set(build_dir build-llvm-mingw)
+    set(build_dir "${build_root}/llvm-mingw")
   endif()
 endif()
 get_filename_component(build_dir "${build_dir}" ABSOLUTE BASE_DIR "${project_root}")
-if(build_dir STREQUAL project_root)
-  message(FATAL_ERROR "Choose a build directory outside the source root")
+cmake_path(IS_PREFIX build_root "${build_dir}" inside_build_root)
+if(NOT inside_build_root OR build_dir STREQUAL build_root)
+  message(FATAL_ERROR "Choose a build directory inside ${build_root}, such as -B build/custom")
 endif()
 
 find_program(git NAMES git REQUIRED)

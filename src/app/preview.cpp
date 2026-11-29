@@ -2,6 +2,7 @@
 #include "ui/preferences.hpp"
 #include "platform/log.hpp"
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_impl_dx9.h>
 #include <imgui_impl_win32.h>
 #include <chrono>
@@ -92,6 +93,26 @@ bool screenshot(const std::filesystem::path& path) {
     }
     if(copy) copy->Release(); back->Release(); return ok;
 }
+// Exercise the same menu and tabs as the game and capture each settled page.
+bool preview_options_frame(unsigned frame,bool compact) {
+    if(frame==1) {
+        auto* panel=ImGui::FindWindowByName("###Training Master");
+        if(!panel) return false;
+        const auto menu=panel->GetID("##MenuBar");
+        ImGui::ActivateItemByID(ImHashStr(training::i18n::label("Preference"),0,menu));
+    }
+    if(frame<4) return true;
+    constexpr const char* tabs[]{"General","Chart","Judgment counter","Loop"};
+    const unsigned page=(frame-4)/5;
+    if(page>=std::size(tabs)) return true;
+    auto* options=ImGui::FindWindowByName("###Preference");
+    if(!options || !options->Active) return false;
+    if(frame==4 && compact) ImGui::SetWindowSize("###Preference",{350,220});
+    if((frame-4)%5==0)
+        ImGui::ActivateItemByID(ImHashStr(training::i18n::label(tabs[page]),0,options->GetID("option-tabs")));
+    if((frame-4)%5==3) return screenshot(std::string("options-")+tabs[page]+".bmp");
+    return true;
+}
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
     using training::LogLevel;
@@ -100,6 +121,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
     const bool premium=std::wstring(command).find(L"--premium-time")!=std::wstring::npos;
     const bool narrow=std::wstring(command).find(L"--narrow")!=std::wstring::npos;
     const bool compact=std::wstring(command).find(L"--compact")!=std::wstring::npos;
+    const bool options_preview=std::wstring(command).find(L"--smoke-options")!=std::wstring::npos;
     const bool loop_off=std::wstring(command).find(L"--loop-off")!=std::wstring::npos;
     const bool repeat=std::wstring(command).find(L"--repeat")!=std::wstring::npos;
     const bool automatic=std::wstring(command).find(L"--autoplay")!=std::wstring::npos;
@@ -118,8 +140,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
     const auto window_title=[](training::i18n::Language language) {
         return language==training::i18n::Language::Chinese?L"训练大师":L"Training Master";
     };
+    const bool compact_canvas=options_preview && compact;
+    const int window_width=compact_canvas?800:(narrow?1080:1360);
     auto window=CreateWindowW(wc.lpszClassName,window_title(window_language),WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT,CW_USEDEFAULT,narrow?1080:1360,900,nullptr,nullptr,instance,nullptr);
+        CW_USEDEFAULT,CW_USEDEFAULT,window_width,compact_canvas?480:900,nullptr,nullptr,instance,nullptr);
     if (!window) {
         training::debug_log("Preview CreateWindowW failed; Windows error=%lu",GetLastError());
         training::log(LogLevel::Error,"Could not create the preview window");
@@ -187,7 +211,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
     if (paused_preview) session.submit({session.snapshot().generation,training::Action::Pause});
     ShowWindow(window,SW_SHOWDEFAULT);
     auto last=std::chrono::steady_clock::now();
-    unsigned frames{}; bool done=false, saved=!smoke;
+    unsigned frames{}; bool done=false, saved=!smoke || options_preview;
     while (!done) {
         MSG message{};
         while (PeekMessageW(&message,nullptr,0,0,PM_REMOVE)) {
@@ -207,7 +231,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
         device->Clear(0,nullptr,D3DCLEAR_TARGET,D3DCOLOR_XRGB(12,16,27),1,0);
         if (SUCCEEDED(device->BeginScene())) { training::frame_imgui(session); device->EndScene(); }
         if (smoke && entry_preview && frames==0) saved=screenshot(std::filesystem::current_path()/L"entry-start.bmp");
-        if (smoke && frames==15) saved=screenshot(std::filesystem::current_path()/L"preview.bmp");
+        if (options_preview) saved=preview_options_frame(frames,compact) && saved;
+        else if (smoke && frames==15) saved=screenshot(std::filesystem::current_path()/L"preview.bmp");
         if (smoke_reset && frames==10) {
             training::invalidate_imgui_device_objects();
             if (FAILED(device->Reset(&present))) return 5;
