@@ -19,18 +19,30 @@ int main() {
         PreferencesStore store; std::string error;
         check(store.load(path,error),"missing INI must create defaults beside requested path");
         check(store.snapshot()==Preferences{},"defaults are 1 second on each side and Insert");
-        check(read(path).find("\n[JudgementCounter]\nAlwaysShow=false\nSize=default\n")!=std::string::npos,
+        const auto defaults=read(path);
+        check(defaults.find("\n[JudgementCounter]\nAlwaysShow=false\nSize=default\n")!=std::string::npos,
               "judgment counter defaults must be written in their own INI section");
         check(store.snapshot().background_opacity==.90f,"default background opacity must be 90 percent");
-        check(read(path).find("StartBufferSeconds=1")!=std::string::npos && read(path).find("EndBufferSeconds=1")!=std::string::npos,"defaults must be written");
+        const auto loop_section=defaults.find("\n[Loop]\nStartBufferSeconds=1\nEndBufferSeconds=1\n");
+        check(loop_section!=std::string::npos && defaults.find("\n[Overlay]\n")<loop_section,
+              "default INI must write Overlay before Loop with both default buffers");
+        check(defaults.find("\nToggle=Insert\n")!=std::string::npos,"default hotkey must be written as a single key");
+        check(defaults.find("\n[ChartView]\nColumn=4\nFollowPlayback=true\n")!=std::string::npos,
+              "default chart view must write Column and a textual FollowPlayback value");
         auto changed=store.snapshot(); changed.loop_before=0; changed.loop_after=2.75f;
         changed.background_opacity=.37f; changed.chart_column_measures=7; changed.follow_playback=false; changed.always_show_judgment_counter=true; changed.language=i18n::Language::Chinese;
         changed.judgment_counter_size=JudgmentCounterSize::Large;
-        changed.hotkey={VK_F9,true,false,true};
+        changed.hotkey={VK_F9,true,true,true};
         check(store.save(changed,error),"changed preferences must persist");
         PreferencesStore restarted;
         check(restarted.load(path,error) && restarted.snapshot()==changed,"restart must restore zero, fractional delay and chord");
         const auto bytes=read(path);
+        check(bytes.find("\nToggle=Ctrl+Alt+Shift+F9\n")!=std::string::npos &&
+              bytes.find("\nCtrl=")==std::string::npos && bytes.find("\nAlt=")==std::string::npos && bytes.find("\nShift=")==std::string::npos,
+              "saving a chord must write all modifiers in Toggle");
+        check(bytes.find("\nOpacity=")!=std::string::npos && bytes.find("\nBackgroundOpacity=")==std::string::npos &&
+              bytes.find("\nToggleKey=")==std::string::npos && bytes.find("\nDefaultColumnMeasures=")==std::string::npos,
+              "saving must use the current INI keys");
         for(float invalid:{-1.f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()}) {
             auto bad=changed; bad.loop_before=invalid;
             check(!store.save(bad,error) && store.snapshot()==changed && read(path)==bytes,"invalid edits must not alter live/file state");
@@ -50,7 +62,7 @@ int main() {
             check(!store.save(bad_opacity,error) && store.snapshot()==changed && read(path)==bytes,
                   "invalid opacity must not alter live/file state");
         }
-        check(read(path).find("DefaultColumnMeasures=7")!=std::string::npos && read(path).find("FollowPlayback=0")!=std::string::npos,
+        check(bytes.find("\nColumn=7\nFollowPlayback=false\n")!=std::string::npos,
               "chart view options must be written to INI");
         for(int invalid:{-1,0,13,100000}) {
             auto bad_column=changed; bad_column.chart_column_measures=invalid;
@@ -65,48 +77,42 @@ int main() {
         check(!saved && !error.empty() && store.snapshot()==changed && read(path)==bytes,"failed write must retain old file and active values");
         {
             std::ofstream out(path,std::ios::binary|std::ios::trunc);
-            out<<"\xef\xbb\xbf[Loop]\nStartBufferSeconds=-5\nEndBufferSeconds=nan\n[Overlay]\nToggleKey=0x01\nLanguage=invalid\nCtrl=2\nBackgroundOpacity=1.1\n[JudgementCounter]\nAlwaysShow=2\nSize=invalid\n[ChartView]\nDefaultColumnMeasures=13\nFollowPlayback=2\n";
+            out<<"\xef\xbb\xbf[Loop]\nStartBufferSeconds=-5\nEndBufferSeconds=nan\n[Overlay]\nToggle=0x01\nLanguage=invalid\nOpacity=1.1\n"
+                 "[JudgementCounter]\nAlwaysShow=invalid\nSize=invalid\n[ChartView]\nColumn=13\nFollowPlayback=invalid\n";
         }
         PreferencesStore malformed;
         check(!malformed.load(path,error) && malformed.snapshot()==Preferences{},"malformed known values must fall back safely");
         {
             std::ofstream out(path,std::ios::trunc);
-            out<<"[Loop]\nStartBufferSeconds=1.25 ; seconds\nEndBufferSeconds=0\n[Overlay]\nToggleKey=0x7B\nCtrl=1\nAlt=1\nShift=0\n[ChartView]\nDefaultColumnSeconds=12\n";
+            out<<"[Overlay]\nToggleKey=0x7B\nCtrl=1\nAlt=1\nShift=1\nBackgroundOpacity=0.5\n"
+                 "AlwaysShowJudgmentCounter=1\nAlwaysShowJudgementCounter=1\n"
+                 "JudgmentCounterFontPercent=180\nJudgementCounterFontPercent=200\n"
+                 "[ChartView]\nDefaultColumnMeasures=6\nDefaultColumnSeconds=12\n";
         }
-        check(malformed.load(path,error) && malformed.snapshot().hotkey==OverlayHotkey{VK_F12,true,true,false} &&
-              malformed.snapshot().loop_before==1.25f && malformed.snapshot().loop_after==0 && malformed.snapshot().background_opacity==.90f && malformed.snapshot().chart_column_measures==4 && malformed.snapshot().follow_playback && !malformed.snapshot().always_show_judgment_counter && malformed.snapshot().language==i18n::Language::English,
-              "legacy INI must preserve its keys and ignore the obsolete seconds unit, defaulting to 4 measures");
-        check(malformed.snapshot().judgment_counter_size==JudgmentCounterSize::Default,"legacy INI must use the default counter size");
-        {
-            std::ofstream out(path,std::ios::trunc); out<<"[Overlay]\nAlwaysShowJudgmentCounter=1\nJudgmentCounterFontPercent=180\n";
-        }
-        check(malformed.load(path,error) && malformed.snapshot().always_show_judgment_counter &&
-              malformed.snapshot().judgment_counter_size==JudgmentCounterSize::ExtraLarge,
-              "legacy overlay keys must preserve visibility and map to the nearest size preset");
-        check(malformed.save(malformed.snapshot(),error),"legacy counter preferences must save in the new format");
-        const auto migrated=read(path);
-        check(migrated.find("\n[JudgementCounter]\nAlwaysShow=true\nSize=exbig\n")!=std::string::npos &&
-              migrated.find("AlwaysShowJudgmentCounter=")==std::string::npos && migrated.find("JudgmentCounterFontPercent=")==std::string::npos,
-              "saving a legacy config must replace both old keys");
+        check(malformed.load(path,error) && malformed.snapshot()==Preferences{},"obsolete INI keys must be ignored");
         {
             std::ofstream out(path,std::ios::trunc);
-            out<<"[JudgementCounter]\nAlwaysShow=False\nSize=BIG\n[Overlay]\nAlwaysShowJudgementCounter=1\nJudgementCounterFontPercent=200\n";
+            out<<"[Overlay]\nToggle= sHiFt + cTrL + 0XBB ; OEM Plus\n"
+                 "[JudgementCounter]\nAlwaysShow=TRUE\nSize=BIG\n[ChartView]\nFollowPlayback=False\n";
         }
-        check(malformed.load(path,error) && !malformed.snapshot().always_show_judgment_counter &&
+        check(malformed.load(path,error) && malformed.snapshot().hotkey==OverlayHotkey{VK_OEM_PLUS,true,false,true},
+              "inline modifiers must accept case and spacing variations");
+        check(malformed.snapshot().always_show_judgment_counter && !malformed.snapshot().follow_playback &&
               malformed.snapshot().judgment_counter_size==JudgmentCounterSize::Large,
-              "the new counter keys must take precedence over later legacy keys and accept case-insensitive values");
-        for(int enabled:{0,1}) {
-            { std::ofstream out(path,std::ios::trunc); out<<"[JudgementCounter]\nAlwaysShow="<<enabled<<'\n'; }
-            check(malformed.load(path,error) && malformed.snapshot().always_show_judgment_counter==(enabled==1),
-                  "numeric AlwaysShow values from older configs must still load");
+              "textual boolean values and size presets must accept case variations");
+        for(const char* invalid:{"Ctrl+","Ctrl++F9","Ctrl+ctrl+F9","Ctrl+0x01","Win+F9","F9+Ctrl"}) {
+            { std::ofstream out(path,std::ios::trunc); out<<"[Overlay]\nToggle=Alt+F9\nToggle="<<invalid<<'\n'; }
+            check(!malformed.load(path,error) && malformed.snapshot().hotkey==OverlayHotkey{VK_F9,false,true,false},
+                  "a malformed chord must preserve the previous valid hotkey");
         }
-        for(const char* invalid:{"49","201","125.5"}) {
-            { std::ofstream out(path,std::ios::trunc); out<<"[Overlay]\nJudgmentCounterFontPercent="<<invalid<<'\n'; }
-            check(!malformed.load(path,error) && malformed.snapshot().judgment_counter_size==JudgmentCounterSize::Default,
-                  "invalid counter sizes must fall back to the default preset");
+        for(const char* numeric:{"[JudgementCounter]\nAlwaysShow=0\n","[JudgementCounter]\nAlwaysShow=1\n",
+                                 "[ChartView]\nFollowPlayback=0\n","[ChartView]\nFollowPlayback=1\n"}) {
+            { std::ofstream out(path,std::ios::trunc); out<<numeric; }
+            check(!malformed.load(path,error) && malformed.snapshot()==Preferences{},
+                  "numeric boolean values must fall back to defaults and report an error");
         }
         for(const char* invalid:{"1.5","nan","0","13"}) {
-            { std::ofstream out(path,std::ios::trunc); out<<"[ChartView]\nDefaultColumnMeasures="<<invalid<<'\n'; }
+            { std::ofstream out(path,std::ios::trunc); out<<"[ChartView]\nColumn="<<invalid<<'\n'; }
             check(!malformed.load(path,error) && malformed.snapshot().chart_column_measures==4,"invalid or fractional bar counts must fall back to 4");
         }
         for(float opacity:{0.f,1.f}) {

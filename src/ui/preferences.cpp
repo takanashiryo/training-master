@@ -32,9 +32,11 @@ bool integer(std::string_view text,int& value,int minimum,int maximum) {
     if(result.ec!=std::errc{} || result.ptr!=text.data()+text.size() || parsed<minimum || parsed>maximum) return false;
     value=parsed; return true;
 }
-bool boolean(std::string_view text,bool& value) {
-    if(text!="0" && text!="1") return false;
-    value=text=="1"; return true;
+bool boolean(const std::string& text,bool& value) {
+    const auto token=lower(text);
+    if(token!="true" && token!="false") return false;
+    value=token=="true";
+    return true;
 }
 constexpr struct {
     JudgmentCounterSize size;
@@ -59,16 +61,16 @@ std::string key_token(unsigned key) {
     if(key>=VK_F1 && key<=VK_F24) return "F"+std::to_string(key-VK_F1+1);
     std::ostringstream out; out<<"0x"<<std::uppercase<<std::hex<<key; return out.str();
 }
-bool parse_key(std::string text,unsigned& value) {
-    text=lower(trim(text));
+bool parse_key(std::string_view text,unsigned& value) {
+    const auto token=lower(trim(text));
     unsigned key{};
-    if(text=="insert") key=VK_INSERT;
-    else if(text.size()==1 && text[0]>='a' && text[0]<='z') key=static_cast<unsigned>(text[0]-'a'+'A');
-    else if(text.size()==1 && text[0]>='0' && text[0]<='9') key=static_cast<unsigned>(text[0]);
+    if(token=="insert") key=VK_INSERT;
+    else if(token.size()==1 && token[0]>='a' && token[0]<='z') key=static_cast<unsigned>(token[0]-'a'+'A');
+    else if(token.size()==1 && token[0]>='0' && token[0]<='9') key=static_cast<unsigned>(token[0]);
     else {
-        const bool function=text.starts_with('f');
-        const bool hex=text.starts_with("0x");
-        std::string_view digits=text;
+        const bool function=token.starts_with('f');
+        const bool hex=token.starts_with("0x");
+        std::string_view digits=token;
         if(function) digits.remove_prefix(1);
         if(hex) digits.remove_prefix(2);
         const auto result=std::from_chars(digits.data(),digits.data()+digits.size(),key,hex?16:10);
@@ -77,6 +79,30 @@ bool parse_key(std::string text,unsigned& value) {
     }
     if(!valid_overlay_key(key)) return false;
     value=key; return true;
+}
+bool parse_hotkey(std::string_view text,OverlayHotkey& value) {
+    OverlayHotkey parsed;
+    for(auto split=text.find('+'); split!=text.npos; split=text.find('+')) {
+        const auto modifier=lower(trim(text.substr(0,split)));
+        bool* enabled;
+        if(modifier=="ctrl") enabled=&parsed.ctrl;
+        else if(modifier=="alt") enabled=&parsed.alt;
+        else if(modifier=="shift") enabled=&parsed.shift;
+        else return false;
+        if(*enabled) return false;
+        *enabled=true;
+        text.remove_prefix(split+1);
+    }
+    if(!parse_key(text,parsed.key)) return false;
+    value=parsed;
+    return true;
+}
+std::string hotkey_token(const OverlayHotkey& key) {
+    std::string result;
+    if(key.ctrl) result+="Ctrl+";
+    if(key.alt) result+="Alt+";
+    if(key.shift) result+="Shift+";
+    return result+key_token(key.key);
 }
 bool valid(const Preferences& p) {
     return std::isfinite(p.loop_before) && p.loop_before>=0 && std::isfinite(p.loop_after) && p.loop_after>=0 &&
@@ -118,8 +144,6 @@ bool PreferencesStore::load(const std::filesystem::path& path,std::string& error
     if(!exists) return write(value_,error);
     std::ifstream input(path_,std::ios::binary);
     if(!input) { error="Cannot read trainingmaster.ini"; return false; }
-    std::optional<bool> counter_always_show;
-    std::optional<JudgmentCounterSize> counter_size;
     std::string line,section; bool first=true,ok=true;
     while(std::getline(input,line)) {
         if(first && line.starts_with("\xef\xbb\xbf")) line.erase(0,3);
@@ -132,49 +156,28 @@ bool PreferencesStore::load(const std::filesystem::path& path,std::string& error
         const auto text=trim(std::string_view(line).substr(split+1)); bool field=true;
         if(section=="loop" && key=="startbufferseconds") field=number(text,value_.loop_before);
         else if(section=="loop" && key=="endbufferseconds") field=number(text,value_.loop_after);
-        else if(section=="overlay" && key=="togglekey") field=parse_key(text,value_.hotkey.key);
-        else if(section=="overlay" && key=="ctrl") field=boolean(text,value_.hotkey.ctrl);
-        else if(section=="overlay" && key=="alt") field=boolean(text,value_.hotkey.alt);
-        else if(section=="overlay" && key=="shift") field=boolean(text,value_.hotkey.shift);
-        else if(section=="overlay" && (key=="alwaysshowjudgmentcounter" || key=="alwaysshowjudgementcounter"))
-            field=boolean(text,value_.always_show_judgment_counter);
-        else if(section=="overlay" && (key=="judgmentcounterfontpercent" || key=="judgementcounterfontpercent")) {
-            int percent{};
-            field=integer(text,percent,50,200);
-            // Map settings from the former slider to the nearest preset.
-            if(field) value_.judgment_counter_size=percent<125?JudgmentCounterSize::Default:
-                percent<175?JudgmentCounterSize::Large:JudgmentCounterSize::ExtraLarge;
-        }
+        else if(section=="overlay" && key=="toggle") field=parse_hotkey(text,value_.hotkey);
         else if(section=="overlay" && key=="language") {
             const auto language=lower(text);
             field=language=="en" || language=="zh-cn";
             if(field) value_.language=language=="en"?i18n::Language::English:i18n::Language::Chinese;
         }
-        else if(section=="overlay" && key=="backgroundopacity") {
+        else if(section=="overlay" && key=="opacity") {
             float opacity=value_.background_opacity;
             field=number(text,opacity) && opacity<=1;
             if(field) value_.background_opacity=opacity;
         }
-        else if(section=="judgementcounter" && key=="alwaysshow") {
-            const auto token=lower(text);
-            if(token=="true" || token=="false") counter_always_show=token=="true";
-            else {
-                bool always_show{};
-                field=boolean(token,always_show);
-                if(field) counter_always_show=always_show;
-            }
-        }
+        else if(section=="judgementcounter" && key=="alwaysshow") field=boolean(text,value_.always_show_judgment_counter);
         else if(section=="judgementcounter" && key=="size") {
             const auto size=parse_counter_size(text);
             field=size.has_value();
-            if(field) counter_size=size;
+            if(field) value_.judgment_counter_size=*size;
         }
-        else if(section=="chartview" && key=="defaultcolumnmeasures") field=integer(text,value_.chart_column_measures,1,12);
+        else if(section=="chartview" && key=="column")
+            field=integer(text,value_.chart_column_measures,1,12);
         else if(section=="chartview" && key=="followplayback") field=boolean(text,value_.follow_playback);
         if(!field) { ok=false; error="Invalid INI setting: "+section+"."+key+" (using default/previous valid value)"; }
     }
-    value_.always_show_judgment_counter=counter_always_show.value_or(value_.always_show_judgment_counter);
-    value_.judgment_counter_size=counter_size.value_or(value_.judgment_counter_size);
     if(input.bad()) { error="Cannot finish reading trainingmaster.ini"; return false; }
     return ok;
 }
@@ -186,15 +189,17 @@ bool PreferencesStore::write(const Preferences& value,std::string& error) {
         out.imbue(std::locale::classic());
         out<<std::setprecision(std::numeric_limits<float>::max_digits10)
            <<"; Training Master preferences. Changes in Option are saved immediately.\n"
-           <<"[Loop]\nStartBufferSeconds="<<value.loop_before<<"\nEndBufferSeconds="<<value.loop_after
-           <<"\n\n[Overlay]\n; ToggleKey: Insert, A-Z, 0-9, F1-F24 or a Windows virtual-key code (0xNN).\nToggleKey="
-           <<key_token(value.hotkey.key)<<"\nCtrl="<<value.hotkey.ctrl<<"\nAlt="<<value.hotkey.alt<<"\nShift="<<value.hotkey.shift
+           <<"[Overlay]\n"
+           <<"; Toggle accepts Insert, A-Z, 0-9, F1-F24 or a Windows virtual-key code (0xNN).\n"
+           <<"; Use + to join optional Ctrl, Alt or Shift modifiers to the key (e.g. Ctrl+Alt+Shift+F9).\n"
+           <<"Toggle="<<hotkey_token(value.hotkey)
            <<"\nLanguage="<<(value.language==i18n::Language::Chinese?"zh-CN":"en")
-           <<"\nBackgroundOpacity="<<value.background_opacity
+           <<"\nOpacity="<<value.background_opacity
+           <<"\n\n[Loop]\nStartBufferSeconds="<<value.loop_before<<"\nEndBufferSeconds="<<value.loop_after
            <<"\n\n[JudgementCounter]\nAlwaysShow="<<(value.always_show_judgment_counter?"true":"false")
            <<"\nSize="<<counter_size_token(value.judgment_counter_size)
-           <<"\n\n[ChartView]\nDefaultColumnMeasures="<<value.chart_column_measures
-           <<"\nFollowPlayback="<<value.follow_playback<<'\n';
+           <<"\n\n[ChartView]\nColumn="<<value.chart_column_measures
+           <<"\nFollowPlayback="<<(value.follow_playback?"true":"false")<<'\n';
         out.flush();
         if(!out) { out.close(); DeleteFileW(temporary.c_str()); error="Cannot write trainingmaster.ini"; return false; }
     }
