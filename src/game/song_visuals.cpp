@@ -145,7 +145,8 @@ bool Controller::apply(Ptr world,bool hide) {
     if(!hide) return true;
     if(!world || !layout_) { error_="Song visual layout is not verified"; return false; }
     try {
-        for(unsigned offset:{440u,464u}) array(world,offset,16,[&](Ptr entry){stage_="world views"; collect(read<Ptr>(entry));});
+        for(const auto offset:layout_.world_view_lists)
+            array(world,offset,16,[&](Ptr entry){stage_="world views"; collect(read<Ptr>(entry));});
         return true;
     } catch(const std::exception& e) { error_=std::string(stage_)+": "+e.what(); }
     catch(...) { error_=std::string(stage_)+": unexpected native failure"; }
@@ -201,7 +202,7 @@ bool Controller::transport(Ptr world,bool seeking,Event post_original,std::uint6
     try {
         // Collect and validate all recipients before dispatching anything.
         std::vector<std::pair<Ptr,Event>> recipients;
-        for(unsigned offset:{440u,464u}) array(world,offset,16,[&](Ptr entry) {
+        for(const auto offset:layout_.world_view_lists) array(world,offset,16,[&](Ptr entry) {
             const auto view=read<Ptr>(entry);
             if(!view) return;
             const auto table=read<Ptr>(view);

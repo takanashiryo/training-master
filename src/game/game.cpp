@@ -227,10 +227,8 @@ public:
         debug_log("Synchronized chart/music rate: %.2f",value); return true;
     }
     bool finish() override {
-        // Resume at the end, then enter native cleanup without end-of-track presentation.
-        const auto data=field<Ptr>(world,152);
-        const bool ok=data && seek(field<float>(data,152)+.1f);
-        return ok && prepare_training_finish(image,world);
+        // Native cleanup is also the recovery path after a failed seek.
+        return prepare_training_finish(image,world);
     }
     bool reverse(bool enabled) override {
         if (!enabled) {
@@ -808,7 +806,11 @@ bool install_game_hooks(HMODULE module,std::string& reason) {
     const auto& a=native::addresses();
     song_animation_ready=discovered && discovered.layout.song_visuals.can_reset() &&
         reinterpret_cast<Ptr>(discovered.layout.song_visuals.post_event)==image+a.posteffect_event;
-    if(!song_animation_ready) log(LogLevel::Debug,"Song animation reset unavailable: event ABI not verified");
+    if(!song_animation_ready) log(LogLevel::Debug,"Song animation reset unavailable: view lists or event ABI not verified");
+    if(song_animation_ready || song_visuals_ready) {
+        const auto& lists=discovered.layout.song_visuals.world_view_lists;
+        debug_log("Song visual view lists; first=%u second=%u",lists[0],lists[1]);
+    }
     camera_control.configure({image+a.world_vtable,image+a.renderer_vtable,image+a.camera_engine_vtable,
         image+a.camera_world_vtable,image+a.camera_space_vtable,
         fn<camera::Rebuild>(a.camera_rebuild_space),fn<camera::SetView>(a.camera_set_view),native::world_layout(),native::resolution().camera});

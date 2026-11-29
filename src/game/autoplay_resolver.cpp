@@ -300,8 +300,25 @@ Result resolve_impl(HMODULE module) {
         const auto draw=image.rva_of(image.read<std::uintptr_t>(world+32));
         const auto f=image.function(draw);
         const auto dispatch=matches(image,f,{0x48,0x8b,0x0b,0x48,0x8b,0x01,0xff,0x50,0x10,0x48,0x83,0xc3,0x10});
-        if(clean_entry(image,f) && dispatch.size()==2)
+        if(clean_entry(image,f) && dispatch.size()==2) {
             layout.draw=reinterpret_cast<std::uintptr_t>(image.base+draw);
+            // Each loop loads its end and begin pointers from GameWorld.
+            // Verify both loads, the 16-byte stride and both dispatches.
+            const auto loops=matches(image,f,{
+                0x48,0x8b,0xb9,-1,-1,-1,-1,0x48,0x8b,0xf1,0x48,0x8b,0x99,-1,-1,-1,-1,0x48,0x3b,0xdf,0x74,0x12,
+                0x48,0x8b,0x0b,0x48,0x8b,0x01,0xff,0x50,0x10,0x48,0x83,0xc3,0x10,0x48,0x3b,0xdf,0x75,0xee,
+                0x48,0x8b,0xbe,-1,-1,-1,-1,0x48,0x8b,0x9e,-1,-1,-1,-1,0x48,0x3b,0xdf,0x74,0x18,
+                0x66,0x0f,0x1f,0x44,0x00,0x00,0x48,0x8b,0x0b,0x48,0x8b,0x01,0xff,0x50,0x10,
+                0x48,0x83,0xc3,0x10,0x48,0x3b,0xdf,0x75,0xee
+            });
+            if(loops.size()==1) {
+                const auto at=loops.front();
+                const auto first=image.read<std::uint32_t>(at+13),second=image.read<std::uint32_t>(at+50);
+                if(field(first) && field(second) && second==first+24 &&
+                   image.read<std::uint32_t>(at+3)==first+8 && image.read<std::uint32_t>(at+43)==second+8)
+                    layout.song_visuals.world_view_lists={first,second};
+            }
+        }
     }
     if (updates != 1 || loads != 1) return {{}, "GameWorld update/MainLoad structure missing, modified or ambiguous"};
     if (!field(layout.context) || !field(layout.flags) || layout.flags >= 128 || !field(layout.timer) || layout.context == layout.timer)

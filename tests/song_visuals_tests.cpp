@@ -54,6 +54,7 @@ void sprite_effect_regression() {
     layout.live2d=9; layout.set_live2d_visible=set_live2d_visible;
     layout.present=present_stub;
     layout.sprites={536,448,304};
+    layout.world_view_lists={440,464};
     Controller controller; controller.configure(layout);
     Bytes<512> world;
     Bytes<736> extras;
@@ -86,6 +87,7 @@ void transport_reset_regression() {
     Layout layout;
     layout.ex_bg=1; layout.post=2; layout.post_events=4;
     layout.post_event=reset_event;
+    layout.world_view_lists={440,464};
     Bytes<512> world,other_world;
     Bytes<32> background,post,lane;
     background.put(0,layout.ex_bg);
@@ -153,7 +155,8 @@ void native_render_regression(HMODULE module) {
     output_entry.put(0,reinterpret_cast<Ptr>(&output_surface));
     Ptr processors[]{processor.ptr(),0},views[]{post.ptr(),0};
     post.put(0,layout.post); post.put(64,reinterpret_cast<Ptr>(processors)); post.put(72,reinterpret_cast<Ptr>(processors)+sizeof(processors));
-    world.put(440,reinterpret_cast<Ptr>(views)); world.put(448,reinterpret_cast<Ptr>(views)+sizeof(views));
+    const auto view_list=layout.world_view_lists[0];
+    world.put(view_list,reinterpret_cast<Ptr>(views)); world.put(view_list+8,reinterpret_cast<Ptr>(views)+sizeof(views));
     Controller controller; controller.configure(layout);
     displayed_frame=-1; shader_calls=compositions=raw_presentations=0;
     check(controller.apply(world.ptr(),false) && controller.render(render,effect.ptr()),"normal native render must execute");
@@ -210,7 +213,8 @@ void native_sprite_regression(HMODULE module) {
     background.put(0,layout.ex_bg);
     background.put(s.array,begin); background.put(s.array+8,begin+entries.size());
     Ptr views[]{background.ptr(),0};
-    world.put(440,reinterpret_cast<Ptr>(views)); world.put(448,reinterpret_cast<Ptr>(views)+sizeof(views));
+    const auto view_list=layout.world_view_lists[0];
+    world.put(view_list,reinterpret_cast<Ptr>(views)); world.put(view_list+8,reinterpret_cast<Ptr>(views)+sizeof(views));
     Controller controller; controller.configure(layout);
     check(controller.apply(world.ptr(),true) && !shown.shown && !hidden.shown,
           "every native sprite entry must hide using its discovered stride and layer member");
@@ -221,6 +225,17 @@ void native_sprite_regression(HMODULE module) {
 }
 int retired_animation_callbacks{};
 void __fastcall retire_animation_callback(Ptr,Ptr) { ++retired_animation_callbacks; }
+std::array<unsigned,2> native_view_offsets(Ptr draw) {
+    check(draw!=0,"native fixture needs the verified GameWorld::Draw");
+    const auto* code=reinterpret_cast<const unsigned char*>(draw);
+    // The fixture binaries load the two begin pointers at fixed instruction positions.
+    std::array<unsigned,2> offsets{};
+    std::memcpy(&offsets[0],code+0x1c,sizeof(unsigned));
+    std::memcpy(&offsets[1],code+0x41,sizeof(unsigned));
+    check((offsets[0]==440 || offsets[0]==472) && offsets[1]==offsets[0]+24,
+          "native Draw view offsets changed; audit the fixture");
+    return offsets;
+}
 void native_transport_reset_regression(HMODULE module) {
     const auto discovered=training::autoplay_discovery::resolve(module);
     check(discovered && discovered.layout.song_visuals.can_reset(),"native reset discovery");
@@ -241,19 +256,27 @@ void native_transport_reset_regression(HMODULE module) {
     Ptr processors[]{1,0};
     post.put(64,reinterpret_cast<Ptr>(processors)); post.put(72,reinterpret_cast<Ptr>(processors)+16);
     post.put(80,reinterpret_cast<Ptr>(processors)+16);
-    Ptr views[]{background.ptr(),0,post.ptr(),0};
-    world.put(440,reinterpret_cast<Ptr>(views)); world.put(448,reinterpret_cast<Ptr>(views)+sizeof(views));
+    const auto offsets=native_view_offsets(discovered.layout.draw);
+    check(layout.world_view_lists==offsets,"resolved view lists must match the native GameWorld::Draw fields");
+    const auto [first,second]=offsets;
+    // On older builds, this slot does not hold either vector.
+    if(first!=440) world.put<Ptr>(440,16);
+    Ptr backgrounds[]{background.ptr(),0},posts[]{post.ptr(),0};
+    world.put(first,reinterpret_cast<Ptr>(backgrounds)); world.put(first+8,reinterpret_cast<Ptr>(backgrounds)+sizeof(backgrounds));
+    world.put(second,reinterpret_cast<Ptr>(posts)); world.put(second+8,reinterpret_cast<Ptr>(posts)+sizeof(posts));
     Controller controller; controller.configure(layout); retired_animation_callbacks=0;
     check(controller.transport(world.ptr(),false,layout.post_event,0),"normal native transport");
     check(retired_animation_callbacks==0,"normal playback retains active animations");
-    check(controller.transport(world.ptr(),true,layout.post_event,1),"native transport reset");
+    if(!controller.transport(world.ptr(),true,layout.post_event,1))
+        throw std::runtime_error("native transport reset: "+controller.error());
     check(*reinterpret_cast<const Ptr*>(post.ptr()+72)==reinterpret_cast<Ptr>(processors),"reset must remove the stale post processor");
     check(*reinterpret_cast<const Ptr*>(background.ptr()+712)==queue.ptr()+64 &&
           *reinterpret_cast<const Ptr*>(queue.ptr()+56) && retired_animation_callbacks==0 && background.data[673],
           "post cleanup must preserve the native background stage and queued animation");
     check(controller.transport(world.ptr(),true,layout.post_event,17) && retired_animation_callbacks==0,
           "continuous reverse must preserve background callbacks");
-    std::cout<<"Native transport cleanup retires post processors and preserves background stages\n";
+    std::cout<<"Native transport cleanup uses world view lists at "<<first<<" and "<<second
+             <<", retires post processors and preserves background stages\n";
 }
 void native_live2d_regression(HMODULE module) {
     const auto discovered=training::autoplay_discovery::resolve(module);
@@ -285,7 +308,8 @@ void native_live2d_regression(HMODULE module) {
     model.put<unsigned char>(573,1);
     Ptr actors[]{actor.ptr(),0},views[]{background.ptr(),0};
     background.put(624,reinterpret_cast<Ptr>(actors)); background.put(632,reinterpret_cast<Ptr>(actors)+sizeof(actors));
-    world.put(440,reinterpret_cast<Ptr>(views)); world.put(448,reinterpret_cast<Ptr>(views)+sizeof(views));
+    const auto view_list=layout.world_view_lists[0];
+    world.put(view_list,reinterpret_cast<Ptr>(views)); world.put(view_list+8,reinterpret_cast<Ptr>(views)+sizeof(views));
     Controller controller; controller.configure(layout);
     check(controller.apply(world.ptr(),true),"native Live2D actor must not mark song visual control unavailable");
     check(component.data[44]==0,"empty native Live2D components must hide before model loading");
@@ -323,6 +347,7 @@ int wmain(int argc,wchar_t** argv) {
         layout.live2d=9; layout.set_live2d_visible=set_live2d_visible;
         layout.present=present_stub;
         layout.sprites={536,448,304};
+        layout.world_view_lists={440,464};
         control.configure(layout);
         Bytes<512> world;
         Bytes<736> background;
