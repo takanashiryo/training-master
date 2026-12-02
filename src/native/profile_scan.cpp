@@ -428,7 +428,9 @@ bool resolve_family(const Image& image,const RttiBindings& bindings,
             }
             const auto access=kinds[i]==Kind::Code?Access::Code:kinds[i]==Kind::Writable?Access::Writable:Access::ReadOnly;
             const auto slots=kinds[i]==Kind::Vtable?3u:kinds[i]==Kind::Vtable2?2u:0u;
-            const auto size=slots?slots*8u:(static_cast<Symbol>(i)==Symbol::matching || static_cast<Symbol>(i)==Symbol::player_settings || symbol==Symbol::stage_data_slot)?8u:4u;
+            const bool wide=symbol==Symbol::matching || symbol==Symbol::player_settings ||
+                symbol==Symbol::stage_data_slot || symbol==Symbol::draw_frame_period;
+            const auto size=slots?slots*8u:wide?8u:4u;
             if (!rva || !image.has(rva,size,access)) throw std::runtime_error(std::string(names[i])+": unresolved or invalid symbol");
             if (slots) {
                 if (rva%8) throw std::runtime_error(std::string(names[i])+": unaligned vtable");

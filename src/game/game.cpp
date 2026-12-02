@@ -11,6 +11,7 @@
 #include "game/post_effect.hpp"
 #include "game/song_visuals.hpp"
 #include "game/lane_speed.hpp"
+#include "game/draw_clock.hpp"
 #include "game/gauge.hpp"
 #include "game/judgment_filter.hpp"
 #include "game/game_input.hpp"
@@ -73,6 +74,7 @@ bool camera_reported{};
 bool camera_updated{};
 MusicSelectRoute music_select_route;
 thread_local Ptr updating_world{}, drawing_world{};
+thread_local float draw_update_rate=1.f;
 thread_local bool suppress_posteffects{};
 thread_local bool judgment_recording{};
 thread_local judgment_filter::Region judgment_region{};
@@ -96,6 +98,7 @@ using Collect=bool(__fastcall*)(Ptr);
 using Feed=std::uint32_t(__fastcall*)(Ptr,void*,std::uint32_t);
 using RequestNext=bool(__fastcall*)(Ptr,Ptr);
 Update original_world_update{}, original_destroy{}, original_timer_update{}, original_camera_update{};
+draw_clock::Update original_draw_timer_update{};
 VisualUpdate original_world_draw{};
 post_effect::EventHandler original_posteffect_event{};
 post_effect::ShakeUpdate original_posteffect_shake{};
@@ -630,6 +633,25 @@ Ptr __fastcall judgment_event_hook(Ptr context,Ptr output,Ptr note,Ptr result,fl
         judgment::observe_native(result,position(field<Ptr>(updating_world,216)));
     return returned;
 }
+void __fastcall draw_timer_update_hook(Ptr draw,float song_seconds) {
+    const auto world=updating_world;
+    const auto& a=native::addresses();
+    if(draw_update_rate!=1.f && draw && world && world==current_world &&
+       draw==field<Ptr>(world,248) && field<Ptr>(draw,0)==image+a.draw_timer_vtable) {
+        draw_clock::update(original_draw_timer_update,draw,song_seconds,draw_update_rate,
+            field<std::int64_t>(image,a.draw_frame_period));
+        return;
+    }
+    original_draw_timer_update(draw,song_seconds);
+}
+void commit_timer(Ptr timer,float draw_rate) {
+    struct RestoreRate {
+        float previous=draw_update_rate;
+        ~RestoreRate() { draw_update_rate=previous; }
+    } restore;
+    draw_update_rate=draw_rate;
+    original_timer_update(timer);
+}
 void __fastcall timer_update_hook(Ptr timer) {
     const auto world=updating_world;
     if (!world || world!=current_world || field<Ptr>(world,216)!=timer) {
@@ -645,16 +667,14 @@ void __fastcall timer_update_hook(Ptr timer) {
     const auto state=session.snapshot();
     LARGE_INTEGER now{}; QueryPerformanceCounter(&now);
     const double elapsed=last_qpc.QuadPart?static_cast<double>(now.QuadPart-last_qpc.QuadPart)/static_cast<double>(frequency.QuadPart):0.;
-    if (state.enabled && field<std::uint8_t>(timer,16) && last_qpc.QuadPart) {
+    const bool advancing=state.enabled && field<std::uint8_t>(timer,16) && last_qpc.QuadPart;
+    if (advancing) {
         // Original code samples QPC itself. Correct its accumulated duration before
         // it updates the public float clock and invokes all five listener groups.
         field<std::int64_t>(timer,24)+=static_cast<std::int64_t>(elapsed*(state.rate-1.f)*1e9);
-        const auto draw=field<Ptr>(world,248);
-        if (draw && field<Ptr>(draw,0)==image+native::addresses().draw_timer_vtable)
-            field<std::uint8_t>(draw,40)=1; // Disable its real-time extrapolation for this frame.
     }
     last_qpc=now;
-    original_timer_update(timer);
+    commit_timer(timer,advancing?state.rate:1.f);
     GameBackend backend(world);
     const float cursor=state.reversing && reverse_player.owns_bus()?static_cast<float>(reverse_player.position()):position(timer);
     GameInput input;
@@ -867,6 +887,7 @@ bool install_game_hooks(HMODULE module,std::string& reason) {
         {"collect",native::addresses().collect_result,reinterpret_cast<void*>(collect_hook),reinterpret_cast<void**>(&original_collect)},
         {"destroy",native::addresses().world_destroy,reinterpret_cast<void*>(destroy_hook),reinterpret_cast<void**>(&original_destroy)},
         {"timer_update",native::addresses().timer_update,reinterpret_cast<void*>(timer_update_hook),reinterpret_cast<void**>(&original_timer_update)},
+        {"draw_timer_update",a.lane_display_update,reinterpret_cast<void*>(draw_timer_update_hook),reinterpret_cast<void**>(&original_draw_timer_update)},
         {"feed",native::addresses().audio_feed,reinterpret_cast<void*>(feed_hook),reinterpret_cast<void**>(&original_feed)},
         {"request_next",native::addresses().request_next,reinterpret_cast<void*>(request_next_hook),reinterpret_cast<void**>(&original_request_next)},
         {"camera_update",native::addresses().camera_update,reinterpret_cast<void*>(camera_update_hook),reinterpret_cast<void**>(&original_camera_update)},

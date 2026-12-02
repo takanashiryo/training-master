@@ -4893,7 +4893,7 @@ static constexpr Reference refs_lane_draw_time[]={
 static constexpr char pattern_lane_draw_time[]=
     "488b41180f57c0f3480f2a4138f30f5905????????f30f5800c3";
 static constexpr Reference refs_lane_display_update[]={
-    {49,53,Symbol::None,0,ReferenceKind::Relative32,Access::Writable,1132},
+    {49,53,Symbol::draw_frame_period,0,ReferenceKind::Relative32,Access::Writable,1132},
     {60,64,Symbol::None,0,ReferenceKind::Relative32,Access::ReadOnly,134},
     {187,191,Symbol::game_timer_vtable,0,ReferenceKind::Relative32,Access::ReadOnly,155},
     {275,279,Symbol::None,0,ReferenceKind::Relative32,Access::Writable,575},
@@ -5094,7 +5094,7 @@ static const Anchor anchors[]={
     {"lane_hisp_constructor",Symbol::None,pattern_lane_hisp_constructor,refs_lane_hisp_constructor,{}},
     {"lane_range",Symbol::None,pattern_lane_range,refs_lane_range,{}},
     {"lane_draw_time",Symbol::None,pattern_lane_draw_time,refs_lane_draw_time,{}},
-    {"lane_display_update",Symbol::None,pattern_lane_display_update,refs_lane_display_update,{}},
+    {"lane_display_update",Symbol::lane_display_update,pattern_lane_display_update,refs_lane_display_update,{}},
     {"lane_button_constructor",Symbol::None,pattern_lane_button_constructor,refs_lane_button_constructor,{}},
     {"lane_button_render",Symbol::None,pattern_lane_button_render,refs_lane_button_render,{}},
     {"quiet_exit_state",Symbol::quiet_exit_state,pattern_quiet_exit_state,refs_quiet_exit_state,{}},
