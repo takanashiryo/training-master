@@ -12,7 +12,7 @@ const char* action_name(Action action) {
     constexpr auto names=std::to_array({"Enable","Disable","Pause","Resume","Seek","SetIn","SetOut","SetLoop",
         "SetRate","Restart","Finish","SetRegion","SetAutoplay","Reverse","SetCameraLocked","SetRepeat",
         "SetLaneSpeedLocked","SetGaugeEnabled","SetGaugeType","SetGaugeInitial","CycleLoop","SetAutoplayMode",
-        "SetHideSongVisuals","TogglePlayback","ReturnToStart","ScrubBy","MarkIn","MarkOut","CycleLoopPaused"});
+        "SetHideSongVisuals","TogglePlayback","ReturnToStart","ScrubBy","MarkIn","MarkOut","CycleLoopPaused","SetLaneSpeedScope"});
     const auto index=static_cast<std::size_t>(action);
     return index<names.size()?names[index]:"Unknown";
 }
@@ -287,9 +287,16 @@ bool Session::apply(const Command& c, Backend& b) {
         if (!b.gauge(config)) return false;
         s.gauge=config; return true;
     }
+    if (c.action==Action::SetLaneSpeedScope) {
+        if (!s.enabled || !s.ready || !s.track.lane_speed_ready || (c.value!=0.f && c.value!=1.f)) return true;
+        const auto scope=static_cast<LaneSpeedScope>(static_cast<int>(c.value));
+        if (scope==s.lane_speed_scope) return true;
+        if (s.lane_speed_locked && !b.lane_speed(true,scope)) return false;
+        s.lane_speed_scope=scope; return true;
+    }
     if (c.action==Action::SetLaneSpeedLocked) {
         if (!c.value) {
-            if (s.lane_speed_locked && !b.lane_speed(false)) return false;
+            if (s.lane_speed_locked && !b.lane_speed(false,s.lane_speed_scope)) return false;
             s.lane_speed_locked=false; return true;
         }
         if (!s.ready || !s.track.lane_speed_ready) { s.message="Lane Speed control is unavailable for this track"; return true; }
@@ -297,7 +304,7 @@ bool Session::apply(const Command& c, Backend& b) {
         if (!s.lane_speed_locked) {
             // Preserve the cleanup obligation even if native rebuilding fails.
             s.lane_speed_locked=true;
-            if (!b.lane_speed(true)) return false;
+            if (!b.lane_speed(true,s.lane_speed_scope)) return false;
         }
         s.message="Practice track: results and upload disabled";
         return true;
@@ -362,7 +369,7 @@ bool Session::apply(const Command& c, Backend& b) {
     switch (c.action) {
     case Action::Disable:
         if (s.gauge.enabled) { auto config=s.gauge; config.enabled=false; if(!b.gauge(config)) return false; s.gauge.enabled=false; }
-        if (s.lane_speed_locked && !b.lane_speed(false)) return false;
+        if (s.lane_speed_locked && !b.lane_speed(false,s.lane_speed_scope)) return false;
         s.lane_speed_locked=false;
         if ((s.rewinding && !b.seek(s.position)) || (s.reversing && !b.reverse(false)) ||
             !b.rate(1.f) || ((s.paused || s.reversing) && !b.pause(false)) || !release_rewind_mute(b)) return false;

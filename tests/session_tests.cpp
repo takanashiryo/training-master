@@ -15,7 +15,11 @@ struct Game final:Backend {
     bool seek_chart(float p) override { pos=p; return !fail; }
     bool mute(bool value) override { muted=value; return true; }
     bool fixed_speed{},lane_fail{};
-    bool lane_speed(bool value) override { if(lane_fail) return false; fixed_speed=value; return true; }
+    LaneSpeedScope speed_scope{LaneSpeedScope::ChartOnly};
+    bool lane_speed(bool value,LaneSpeedScope scope) override {
+        if(lane_fail) return false;
+        fixed_speed=value; speed_scope=scope; return true;
+    }
     void release_lane_speed() override { fixed_speed=false; }
 };
 void check(bool condition,const char* message) { if(!condition) throw std::runtime_error(message); }
@@ -214,8 +218,18 @@ int main() {
         s.begin(speed,true); command(s,Action::SetLaneSpeedLocked,1); tick(s,g,1);
         check(s.snapshot().lane_speed_locked && s.snapshot().enabled && g.fixed_speed && s.suppress_result(),
               "Lane Speed must enable protected training before native display changes");
+        check(s.snapshot().lane_speed_scope==LaneSpeedScope::ChartOnly && g.speed_scope==LaneSpeedScope::ChartOnly,
+              "a new track must default to locking the chart's speed changes only");
+        command(s,Action::SetLaneSpeedScope,1); tick(s,g,1);
+        check(s.snapshot().lane_speed_locked && s.snapshot().lane_speed_scope==LaneSpeedScope::All && g.speed_scope==LaneSpeedScope::All,
+              "changing the scope must update an active speed lock");
+        command(s,Action::SetLaneSpeedScope,.5f); tick(s,g,1);
+        check(s.snapshot().lane_speed_scope==LaneSpeedScope::All,"invalid speed lock scopes must be ignored");
         command(s,Action::SetLaneSpeedLocked,0); tick(s,g,1);
         check(!s.snapshot().lane_speed_locked && !g.fixed_speed && s.suppress_result(),"unlock must retain result taint");
+        command(s,Action::SetLaneSpeedScope,0); tick(s,g,1);
+        check(!g.fixed_speed && s.snapshot().lane_speed_scope==LaneSpeedScope::ChartOnly,
+              "selecting a scope must not enable the speed lock");
         command(s,Action::SetLaneSpeedLocked,1); command(s,Action::Disable); tick(s,g,1);
         check(!s.snapshot().lane_speed_locked && !g.fixed_speed,"Disable must restore native speed mapping");
         command(s,Action::SetLaneSpeedLocked,1); tick(s,g,1); s.end(g);

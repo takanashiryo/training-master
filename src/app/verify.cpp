@@ -35,6 +35,7 @@ int wmain(int argc,wchar_t** argv) {
     std::vector<std::uintptr_t> targets{a.world_update,a.world_destroy,a.collect_result,a.timer_update,a.audio_feed,
         a.request_next,a.serialize_result,a.can_continue,a.flow_decision,a.camera_update,a.lane_display_update,
         a.lane_timing_constructor,a.hisp_update,a.hisp_event,a.gauge_hud_event,a.play_state,a.posteffect_event,a.posteffect_shake};
+    if(const auto knob=resolution().knob_draw.render) targets.push_back(knob);
     const auto automatic=training::autoplay_discovery::resolve(module);
     const auto base=reinterpret_cast<std::uintptr_t>(module);
     if(automatic && automatic.layout.input_device_slot) {

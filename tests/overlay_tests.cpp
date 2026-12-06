@@ -25,7 +25,8 @@ struct TransportBackend final:training::Backend {
     training::GaugeConfig gauge_config;
     bool gauge(const training::GaugeConfig& config) override { gauge_config=config; return true; }
     bool fixed_speed{};
-    bool lane_speed(bool value) override { fixed_speed=value; return true; }
+    training::LaneSpeedScope speed_scope{training::LaneSpeedScope::ChartOnly};
+    bool lane_speed(bool value,training::LaneSpeedScope scope) override { fixed_speed=value; speed_scope=scope; return true; }
     void release_lane_speed() override { fixed_speed=false; }
 };
 void check(bool ok,const char* message) { if (!ok) throw std::runtime_error(message); }
@@ -269,6 +270,8 @@ int main() {
               "loop icon must be disabled before training starts");
         check(playing.find("Fix Lane Speed")!=std::string::npos && !session.snapshot().lane_speed_locked,
               "Setting must expose the speed lock, default off");
+        check(playing.find("Chart changes only")!=std::string::npos,
+              "Lane Speed dropdown must show the chart-only default");
         for(const char* id:{"AutoPlay","Fix Lane Speed","Block camera movement","Gauge###gauge-enabled"}) {
             activate_transport(session,id); session.tick(0,false,backend);
         }
@@ -281,6 +284,14 @@ int main() {
               "result blocking remains active without a separate explanation in the panel");
         activate_transport(session,"Fix Lane Speed"); session.tick(1,false,backend);
         check(session.snapshot().lane_speed_locked && backend.fixed_speed && session.suppress_result(),"speed checkbox enables speed lock during training");
+        activate_transport(session,"##lane-speed-scope");
+        const auto& popups=ImGui::GetCurrentContext()->OpenPopupStack;
+        check(popups.Size && popups.back().Window,"Lane Speed scope dropdown must open");
+        const auto option_scope=popups.back().Window->GetID(1); // ImGui::Combo scopes each item by its index.
+        ImGui::ActivateItemByID(ImHashStr("All",0,option_scope)); render(session);
+        session.tick(1,false,backend);
+        check(session.snapshot().lane_speed_scope==training::LaneSpeedScope::All && backend.speed_scope==training::LaneSpeedScope::All,
+              "choosing All in the Lane Speed dropdown must reach the active lock");
         activate_transport(session,"Fix Lane Speed"); session.tick(1,true,backend);
         check(!session.snapshot().lane_speed_locked && !backend.fixed_speed,"speed checkbox restores native display");
         const auto gauge_label=playing.find("Gauge",playing.find("Fix Lane Speed"));

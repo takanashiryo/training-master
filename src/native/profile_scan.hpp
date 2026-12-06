@@ -58,8 +58,12 @@ struct Family {
     // EG owns a typed result pointer; NABLA exposes an RTTI-casting getter.
     bool direct_stage_data{};
 };
+struct KnobDrawLayout {
+    std::uintptr_t note_vtable{},render{};
+};
 struct Resolution {
     Addresses addresses;
+    KnobDrawLayout knob_draw;
     CameraDefaults camera;
     WorldLayout world{};
     ResultLayout result{};

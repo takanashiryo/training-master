@@ -23,6 +23,7 @@ constexpr std::string_view names[]={
 #undef TM_SYMBOL
 };
 #include "native/profile_catalog.inc"
+#include "native/knob_draw_patterns.inc"
 
 template<class T> T read(std::span<const std::byte> image,std::size_t offset) {
     if (offset>image.size() || sizeof(T)>image.size()-offset) throw std::runtime_error("Truncated PE/reference");
@@ -165,6 +166,7 @@ constexpr RttiMethod hisp_methods[]={{Symbol::hisp_update,1}};
 constexpr RttiMethod hisp_events[]={{Symbol::hisp_event,1}};
 constexpr RttiMethod hud_events[]={{Symbol::gauge_hud_event,1}};
 constexpr RttiMethod audio_methods[]={{Symbol::audio_feed,1}};
+constexpr RttiInterface knob_note={".?AVTumamiNote@Game@@",0,{}};
 constexpr RttiInterface interfaces[]={
     {".?AVGameWorldKFC@Game@@",0,world_methods,Symbol::world_vtable},
     {".?AVGameTimer@Game@@",0,timer_methods,Symbol::game_timer_vtable},
@@ -183,6 +185,7 @@ constexpr RttiInterface interfaces[]={
 struct RttiBindings {
     std::array<std::vector<std::size_t>,symbol_count> methods;
     std::array<std::size_t,symbol_count> tables{};
+    KnobDrawLayout knob_draw;
     unsigned count{};
 };
 RttiBindings bind_interfaces(const Image& image) {
@@ -233,6 +236,27 @@ RttiBindings bind_interfaces(const Image& image) {
     }
     if(result.methods[static_cast<std::size_t>(Symbol::audio_feed)].empty()) throw std::runtime_error("TimeStretchAudioFeeder RTTI interface missing");
     result.count=static_cast<unsigned>(std::count_if(result.methods.begin(),result.methods.end(),[](const auto& x) { return !x.empty(); }));
+    try {
+        const auto note=table(knob_note);
+        constexpr std::size_t draw_slot=5*sizeof(std::uintptr_t);
+        if(note && image.has(note,draw_slot+sizeof(std::uintptr_t),Access::ReadOnly)) {
+            const auto target=read<std::uintptr_t>(image.bytes,note+draw_slot);
+            static const Pattern draws[]={
+                Pattern({"TumamiNote::Draw",Symbol::None,pattern_knob_draw,{}}),
+                Pattern({"TumamiNote::Draw",Symbol::None,pattern_knob_draw_exceed_gear,{}})
+            };
+            if(target>=image.base) {
+                const auto rva=target-image.base;
+                for(const auto& draw:draws)
+                    if(image.has(rva,draw.bytes.size(),Access::Code) && draw.matches(image.bytes,rva)) {
+                        result.knob_draw={note,rva};
+                        break;
+                    }
+            }
+        }
+    } catch(const std::runtime_error&) {
+        // Keep the reviewed base family available if a visual renderer changed.
+    }
     return result;
 }
 std::vector<std::size_t> locate(const Image& image,const Anchor& anchor,const Pattern& pattern,std::span<const std::size_t> seeds={}) {
@@ -400,6 +424,7 @@ bool resolve_family(const Image& image,const RttiBindings& bindings,
         for (std::size_t i=0;i<candidates.size();++i) if (candidates[i].size()!=1)
             throw std::runtime_error(std::string(family.anchors[i].name)+": ambiguous signature after reference-graph checks");
         Resolution resolved; resolved.family=family.name; resolved.world=family.world;
+        resolved.knob_draw=bindings.knob_draw;
         resolved.camera=camera_defaults(image,family,candidates);
         resolved.result=family.result; resolved.chart_gauge_gain=family.chart_gauge_gain; resolved.interface_methods=bindings.count;
         for (std::size_t i=0;i<patterns.size();++i) for (const auto& variant:patterns[i].variants) {

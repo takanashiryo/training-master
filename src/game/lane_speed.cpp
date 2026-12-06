@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <vector>
 
 namespace training::lane_speed {
 namespace {
@@ -11,10 +12,18 @@ template<class T> T& field(Ptr p,std::size_t offset) { return *reinterpret_cast<
 thread_local Controller* building{};
 struct Segment { float time{},bpm{}; bool stop{}; unsigned char padding[3]{}; float factor{1.f}; };
 struct Vector { Ptr begin{},end{},capacity{}; };
+struct alignas(16) KnobPoint { float x,distance,slam_depth; std::uint8_t flag; };
 static_assert(sizeof(Segment)==16 && sizeof(Vector)==24);
+static_assert(sizeof(KnobPoint)==16);
 bool positive(float value) { return std::isfinite(value) && value>0.f && value<1e7f; }
+bool same_coordinate(float left,float right) {
+    return std::fabs(left-right)<=std::max({1.f,std::fabs(left),std::fabs(right)})*std::numeric_limits<float>::epsilon();
 }
-void Controller::configure(Layout layout) { layout_=layout; binding_={}; active_=borrowed_=false; }
+}
+void Controller::configure(Layout layout) {
+    layout_=layout; binding_={}; active_=borrowed_=false;
+    reference_rate_=0.f; playback_scale_=1.f;
+}
 bool Controller::bind(Ptr world,Binding& result,const char** reason) const {
     if(reason) *reason="native functions are unavailable";
     if(!world || !layout_.build || !layout_.load || !layout_.destroy) return false;
@@ -96,26 +105,71 @@ bool Controller::before_update(Ptr world) {
     if(!write_params(current,native_)) return false;
     borrowed_=false; return true;
 }
-bool Controller::after_update(Ptr world) {
-    if(!active_) return true;
+bool Controller::apply_display(Ptr world,float scale) {
     Binding current;
-    if(!bind(world,current) || current.params!=binding_.params || !read_params(current,native_)) return false;
-    // Only the chart's timing map is fixed. HispUpdater may change the user's
-    // configured speed on any frame; apply it to the same uniform map without
-    // rebuilding notes or retaining the old user setting. Song events only
-    // change native_[2], which must not affect this displayed speed.
-    display_[0]=native_[1]/bpm_;
-    display_[1]=display_[2]=native_[1];
-    if(!positive(display_[0]) || !write_params(current,display_)) return false;
+    if(!bind(world,current) || current.params!=binding_.params || current.world!=binding_.world ||
+       (!borrowed_ && !read_params(current,native_))) return false;
+    // The native draw range divides by the multiplier in slot zero. Compensate
+    // there, leaving the user's configurable HiSpeed in slot one.
+    const float speed=native_[1]*scale;
+    const float display[]={speed/bpm_,native_[1],speed};
+    if(!positive(speed) || !positive(display[0]) || !write_params(current,display)) return false;
     borrowed_=true; return true;
+}
+bool Controller::after_update(Ptr world) { return !active_ || apply_display(world,playback_scale_); }
+bool Controller::set_playback_rate(Ptr world,float rate) {
+    if(!reference_rate_) return true;
+    if(!positive(rate)) return false;
+    const float scale=reference_rate_/rate;
+    if(scale==playback_scale_) return true;
+    if(!apply_display(world,scale)) return false;
+    playback_scale_=scale;
+    return true;
+}
+char Controller::draw_knob(Ptr world,KnobDraw original,Ptr note,const float* range) const {
+    if (!borrowed_ || world!=binding_.world || playback_scale_==1.f || !layout_.knob_vtable ||
+        field<Ptr>(note,0)!=layout_.knob_vtable) return original(note,range);
+
+    auto& bounds=field<Vector>(note,32);
+    if(!bounds.begin || bounds.end<=bounds.begin || bounds.end>bounds.capacity ||
+       (bounds.end-bounds.begin)%sizeof(KnobPoint)) return original(note,range);
+    const auto* begin=reinterpret_cast<const KnobPoint*>(bounds.begin);
+    const auto* end=reinterpret_cast<const KnobPoint*>(bounds.end);
+    const auto slam=[](const KnobPoint& left,const KnobPoint& right) {
+        return same_coordinate(left.distance,right.distance) && !same_coordinate(left.x,right.x);
+    };
+    if(std::adjacent_find(begin,end,slam)==end) return original(note,range);
+
+    // The renderer projects slam depth through the same range as travel.
+    // Undo that depth scaling on a temporary point list for this draw only.
+    std::vector<KnobPoint> points(begin,end);
+    for(std::size_t i=1;i<points.size();++i)
+        if(slam(points[i-1],points[i])) points[i].slam_depth/=playback_scale_;
+    struct RestorePoints {
+        Vector& bounds;
+        Vector saved;
+        ~RestorePoints() { bounds=saved; }
+    } restore{bounds,bounds};
+    const auto start=reinterpret_cast<Ptr>(points.data());
+    const auto finish=start+points.size()*sizeof(KnobPoint);
+    bounds={start,finish,finish};
+    return original(note,range);
 }
 bool Controller::matches_updater(Ptr updater,bool event_interface) const {
     if(!active_ || !updater) return false;
     __try { return field<Ptr>(updater,event_interface?8:16)==binding_.params; }
     __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
-bool Controller::set_locked(Ptr world,bool locked) {
-    if(locked==active_) return true;
+bool Controller::set_locked(Ptr world,bool locked,LaneSpeedScope scope,float rate) {
+    const bool compensate=locked && scope==LaneSpeedScope::All;
+    if(compensate && !positive(rate)) return false;
+    if(locked==active_) {
+        if(!locked || compensate==(reference_rate_>0.f)) return true;
+        if(!apply_display(world,1.f)) return false;
+        reference_rate_=compensate?rate:0.f;
+        playback_scale_=1.f;
+        return true;
+    }
     Binding b;
     if(!before_update(world) || !bind(world,b)) return false;
     if(locked) {
@@ -129,10 +183,13 @@ bool Controller::set_locked(Ptr world,bool locked) {
         binding_=b;
     }
     active_=locked;
+    reference_rate_=compensate?rate:0.f;
+    playback_scale_=1.f;
     if(!rebuild(b)) return false;
     return after_update(world);
 }
 void Controller::release(Ptr world) {
     before_update(world); active_=borrowed_=false; binding_={};
+    reference_rate_=0.f; playback_scale_=1.f;
 }
 }

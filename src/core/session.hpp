@@ -2,6 +2,7 @@
 #include "core/chart.hpp"
 #include "core/autoplay_mode.hpp"
 #include "core/gauge_types.hpp"
+#include "core/lane_speed_scope.hpp"
 #include "core/song_info.hpp"
 #include "core/reverse_audio.hpp"
 #include "core/training_access.hpp"
@@ -37,6 +38,7 @@ struct State {
     bool camera_locked{};
     bool rewinding{}, repeat{};
     bool lane_speed_locked{};
+    LaneSpeedScope lane_speed_scope{LaneSpeedScope::ChartOnly};
     GaugeConfig gauge;
     bool gauge_returning{};
     float loop_before{1.f},loop_after{1.f};
@@ -50,7 +52,7 @@ struct State {
 struct LoopRange { float start{},end{}; };
 LoopRange loop_range(const State& state);
 float loop_gain(const State& state);
-enum class Action { Enable, Disable, Pause, Resume, Seek, SetIn, SetOut, SetLoop, SetRate, Restart, Finish, SetRegion, SetAutoplay, Reverse, SetCameraLocked, SetRepeat, SetLaneSpeedLocked, SetGaugeEnabled, SetGaugeType, SetGaugeInitial, CycleLoop, SetAutoplayMode, SetHideSongVisuals, TogglePlayback, ReturnToStart, ScrubBy, MarkIn, MarkOut, CycleLoopPaused };
+enum class Action { Enable, Disable, Pause, Resume, Seek, SetIn, SetOut, SetLoop, SetRate, Restart, Finish, SetRegion, SetAutoplay, Reverse, SetCameraLocked, SetRepeat, SetLaneSpeedLocked, SetGaugeEnabled, SetGaugeType, SetGaugeInitial, CycleLoop, SetAutoplayMode, SetHideSongVisuals, TogglePlayback, ReturnToStart, ScrubBy, MarkIn, MarkOut, CycleLoopPaused, SetLaneSpeedScope };
 struct Command { std::uint64_t generation; Action action; float value{}, end{}; };
 class Backend {
 public:
@@ -63,7 +65,7 @@ public:
     virtual bool sync_reverse_chart(float) { return true; }
     virtual bool mute(bool) { return true; }
     virtual void music_gain(float) {}
-    virtual bool lane_speed(bool) { return false; }
+    virtual bool lane_speed(bool,LaneSpeedScope) { return false; }
     virtual void release_lane_speed() {}
     virtual bool gauge(const GaugeConfig&) { return false; }
     virtual bool reset_gauge() { return true; }

@@ -62,6 +62,7 @@ lane_speed::Controller lane_control;
 gauge::Controller gauge_control;
 bool lane_fault{},lane_reported{};
 lane_speed::Construct original_timing_constructor{};
+lane_speed::KnobDraw original_lane_knob_draw{};
 using LaneUpdate=Ptr(__fastcall*)(Ptr);
 using LaneEvent=Ptr(__fastcall*)(Ptr,Ptr);
 LaneUpdate original_hisp_update{};
@@ -201,8 +202,10 @@ public:
     bool track_complete(bool& complete) override { return native_track_complete(image,world,complete); }
     bool reset_gauge() override { return gauge_control.reset(world); }
     void release_gauge() override { if(!gauge_control.release(world)) log(LogLevel::Warn,"Gauge restoration failed"); }
-    bool lane_speed(bool locked) override {
-        if(!lane_control.set_locked(world,locked)) return false;
+    bool lane_speed(bool locked,LaneSpeedScope scope) override {
+        const bool rebuild=lane_control.locked()!=locked;
+        if(!lane_control.set_locked(world,locked,scope,requested_rate.load())) return false;
+        if(!rebuild) return true;
         const bool ok=transport_seek(world,position(field<Ptr>(world,216)),false);
         if (ok) log(LogLevel::Debug,locked?"Lane Speed fixed":"Lane Speed restored");
         else log(LogLevel::Warn,"Lane Speed display refresh failed");
@@ -225,6 +228,7 @@ public:
             debug_log("Native playback rate rejected; rate=%.2f audio feeder unavailable",value);
             return false;
         }
+        if(!lane_control.set_playback_rate(world,value)) { lane_fault=true; return false; }
         requested_rate=value; QueryPerformanceCounter(&last_qpc);
         if (reverse_player.owns_bus()) reverse_player.rate(value);
         debug_log("Synchronized chart/music rate: %.2f",value); return true;
@@ -596,6 +600,9 @@ Ptr __fastcall knob_bomb_event_hook(Ptr view,Ptr events) {
 Ptr __fastcall timing_constructor_hook(Ptr output,Ptr input,bool fixed) {
     return lane_control.construct_timing(original_timing_constructor,output,input,fixed);
 }
+char __fastcall lane_knob_draw_hook(Ptr note,const float* range) {
+    return lane_control.draw_knob(camera::visual_world(updating_world,drawing_world),original_lane_knob_draw,note,range);
+}
 Ptr __fastcall hisp_update_hook(Ptr updater) {
     const bool owned=lane_control.matches_updater(updater,false);
     if(owned && !lane_control.before_update(current_world)) lane_fault=true;
@@ -835,9 +842,11 @@ bool install_game_hooks(HMODULE module,std::string& reason) {
         image+a.camera_world_vtable,image+a.camera_space_vtable,
         fn<camera::Rebuild>(a.camera_rebuild_space),fn<camera::SetView>(a.camera_set_view),native::world_layout(),native::resolution().camera});
     log(LogLevel::Debug,"Camera pose control located; native animations continue behind the locked view");
+    const auto knob_draw=native::resolution().knob_draw;
     lane_control.configure({image+a.world_vtable,image+a.game_context_vtable,image+a.fumen_player_vtable,
         image+a.draw_timer_vtable,image+a.fumen_data_vtable,image+a.lane_range_vtable,
-        fn<lane_speed::Build>(a.lane_build_notes),fn<lane_speed::Load>(a.lane_load_notes),fn<lane_speed::Destroy>(a.lane_destroy_notes),native::world_layout()});
+        fn<lane_speed::Build>(a.lane_build_notes),fn<lane_speed::Load>(a.lane_load_notes),fn<lane_speed::Destroy>(a.lane_destroy_notes),
+        native::world_layout(),knob_draw.note_vtable?image+knob_draw.note_vtable:0});
     log(LogLevel::Debug,"Lane Speed display timing and native note rebuild located");
     gauge_control.configure({image+a.world_vtable,image+a.fumen_player_vtable,image+a.fumen_data_vtable,image+a.gauge_ref_vtable,
         fn<gauge::Allocate>(a.gauge_allocate),fn<gauge::Push>(a.gauge_type_push),fn<gauge::Build>(a.gauge_build_stack),
@@ -900,6 +909,9 @@ bool install_game_hooks(HMODULE module,std::string& reason) {
         {"hisp_event",a.hisp_event,reinterpret_cast<void*>(hisp_event_hook),reinterpret_cast<void**>(&original_hisp_event)},
         {"world_update",native::addresses().world_update,reinterpret_cast<void*>(world_update_hook),reinterpret_cast<void**>(&original_world_update)}
     };
+    if(knob_draw.render)
+        hooks.push_back({"lane_knob_draw",knob_draw.render,reinterpret_cast<void*>(lane_knob_draw_hook),
+            reinterpret_cast<void**>(&original_lane_knob_draw)});
     if(input_device_slot)
         hooks.push_back({"input_check_update",discovered.layout.input_check_update-image,reinterpret_cast<void*>(input_check_update_hook),
             reinterpret_cast<void**>(&original_input_check_update)});
@@ -938,6 +950,10 @@ bool install_game_hooks(HMODULE module,std::string& reason) {
         const auto status=MH_CreateHook(address,h.detour,h.original);
         debug_log("Game hook %s; RVA=0x%llX create=%s",h.name,static_cast<unsigned long long>(h.rva),MH_StatusToString(status));
         if (status!=MH_OK) {
+            if(knob_draw.render && h.rva==knob_draw.render) {
+                log(LogLevel::Warn,"Native knob geometry hook unavailable");
+                continue;
+            }
             if(discovered.layout.input_check_update && h.rva==discovered.layout.input_check_update-image) {
                 input_device_slot=input_check_vtable=0;
                 log(LogLevel::Debug,"Game shortcuts disabled: native force-crash interception unavailable");

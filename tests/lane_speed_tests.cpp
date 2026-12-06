@@ -12,6 +12,7 @@
 
 namespace {
 using namespace training::lane_speed;
+using training::LaneSpeedScope;
 template<class T> T& at(Ptr p,std::size_t o) { return *reinterpret_cast<T*>(p+o); }
 template<class T> Ptr ptr(T& v) { return reinterpret_cast<Ptr>(&v); }
 void check(bool value,const char* text) { if(!value) throw std::runtime_error(text); }
@@ -131,6 +132,24 @@ bool native_note(Ptr method,Ptr note,Ptr values) {
     __try { reinterpret_cast<void(__fastcall*)(Ptr,Ptr)>(method)(note,values); return true; }
     __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+std::array<float,3> draw_range(Fixture& f,float center,Ptr range_method) {
+    if(!range_method) return {center-240.f/f.params[0],center,center+3400.f/f.params[0]};
+    at<float>(ptr(f.range),8)=center;
+    std::array<float,3> values{};
+    reinterpret_cast<float*(__fastcall*)(Ptr,float*)>(range_method)(ptr(f.range),values.data());
+    return values;
+}
+float button_position(float distance,std::array<float,3>& values,Ptr button_method) {
+    if(!button_method) return (distance-values[1])/(values[2]-values[1]);
+    alignas(16) std::array<unsigned char,144> note{};
+    std::array<Ptr,3> sink_vtable{0,0,reinterpret_cast<Ptr>(render_sink)};
+    Ptr sink_object=ptr(sink_vtable);
+    at<Ptr>(ptr(note),64)=ptr(sink_object); at<float>(ptr(note),28)=distance; at<int>(ptr(note),128)=1;
+    drawn_position=-1.f;
+    check(native_note(button_method,ptr(note),ptr(values)) && drawn_position>=0.f,
+          "native ButtonNote render must emit a visible position");
+    return drawn_position;
+}
 void run(Layout layout,Ptr range_method=0,Ptr button_method=0) {
     Fixture f(layout); const auto raw=f.segments;
     const float reference_bpm=f.params[1]/f.params[0];
@@ -161,17 +180,12 @@ void run(Layout layout,Ptr range_method=0,Ptr button_method=0) {
         check(std::fabs((b-a)-1600.f)<.02f && std::fabs((c-b)-1600.f)<.02f,
               "BT/FX/VOL coordinates must advance uniformly through BPM, scroll-factor and stop boundaries");
         if(range_method) {
-            at<float>(ptr(f.range),8)=a; std::array<float,3> values{};
-            reinterpret_cast<float*(__fastcall*)(Ptr,float*)>(range_method)(ptr(f.range),values.data());
+            auto values=draw_range(f,a,range_method);
             const float note_distance=evaluate(f.map(),time+.5f);
             const float normalized=(note_distance-values[1])/(values[2]-values[1]);
             check(std::fabs(normalized-800.f*f.params[0]/3400.f)<.001f,"native DrawRange must use the latest manual HiSpeed multiplier");
             // Native ButtonNote consumes the same mapped coordinate as the long/laser display pipeline.
-            alignas(16) std::array<unsigned char,144> note{}; std::array<Ptr,3> sink_vtable{0,0,reinterpret_cast<Ptr>(render_sink)};
-            const Ptr sink=ptr(sink_vtable); Ptr sink_object=sink;
-            at<Ptr>(ptr(note),64)=ptr(sink_object); at<float>(ptr(note),28)=note_distance; at<int>(ptr(note),128)=1;
-            drawn_position=-1;
-            check(native_note(button_method,ptr(note),ptr(values)) && std::fabs(drawn_position-normalized)<.001f,
+            check(std::fabs(button_position(note_distance,values,button_method)-normalized)<.001f,
                   "native ButtonNote render must emit the same constant-speed position");
         }
         check(f.controller.before_update(f.w) && f.params==native,"unlock-before-update must preserve evolving native values");
@@ -224,11 +238,108 @@ void configured_speed_regression(Layout layout) {
         f.controller.release(f.w);
     }
 }
+void playback_scope_regression(Layout layout,Ptr range_method,Ptr button_method) {
+    Fixture f(layout);
+    const auto fall_per_frame=[&](float rate) {
+        constexpr float start=8.f;
+        auto before=draw_range(f,evaluate(f.map(),start),range_method);
+        auto after=draw_range(f,evaluate(f.map(),start+rate/120.f),range_method);
+        const float note=evaluate(f.map(),start+.04f);
+        return button_position(note,before,button_method)-button_position(note,after,button_method);
+    };
+    const auto equal=[](float a,float b) { return std::fabs(a-b)<.00002f; };
+    check(f.controller.set_locked(f.w,true),"enable default chart-only lock");
+    const float normal=fall_per_frame(1.f);
+    check(f.controller.set_playback_rate(f.w,.5f) && equal(fall_per_frame(.5f),normal*.5f),
+          "chart-only lock must still follow transport speed");
+    check(f.controller.set_locked(f.w,true,LaneSpeedScope::All,.5f),"switch the active lock to All");
+    for(const float rate:{.25f,.5f,1.f,1.5f,2.f}) {
+        check(f.controller.set_playback_rate(f.w,rate) && equal(fall_per_frame(rate),normal*.5f),
+              "All must preserve the rendered fall speed at the rate where it was selected");
+        check(f.params[1]==600.f && f.builds==1,"rate and scope changes must preserve configured HiSpeed and reuse the note map");
+    }
+    check(f.controller.before_update(f.w) && f.params[0]==3.f && f.params[1]==600.f && f.params[2]==600.f,
+          "the native updater must receive the uncompensated HiSpeed parameters");
+    f.params[0]=3.5f; f.params[1]=700.f; f.params[2]=0.f;
+    const auto native=f.params;
+    check(f.controller.after_update(f.w) && equal(fall_per_frame(2.f),normal*.5f*700.f/600.f),
+          "All must honor manual HiSpeed while ignoring chart-internal stops");
+    check(f.controller.set_locked(f.w,true,LaneSpeedScope::ChartOnly,2.f) && equal(fall_per_frame(2.f),normal*2.f*700.f/600.f),
+          "chart-only mode must immediately remove rate compensation");
+    check(f.controller.set_locked(f.w,false) && f.params==native && f.builds==2,"unlock must restore native values and rebuild once");
+    check(f.controller.set_locked(f.w,true,LaneSpeedScope::All,1.5f) &&
+          f.controller.set_playback_rate(f.w,.25f) && equal(fall_per_frame(.25f),normal*1.5f*700.f/600.f),
+          "relocking All must capture the new playback rate");
+    f.controller.release(f.w);
+    check(f.params==native,"teardown must restore native HiSpeed after rate compensation");
+}
+struct KnobPoint { float x,distance,slam_depth; std::uint32_t flags; };
+struct KnobSegment { int id,type,color; float x0,z0,x1,z1; bool slam; };
+static_assert(sizeof(KnobPoint)==16 && offsetof(KnobSegment,slam)==28);
+std::array<KnobSegment,3> rendered_knob{};
+std::size_t rendered_knob_size{};
+void __fastcall knob_sink(Ptr,Ptr event) {
+    const auto& segment=at<KnobSegment>(event,0);
+    if(segment.type==5 && rendered_knob_size<rendered_knob.size()) rendered_knob[rendered_knob_size++]=segment;
+}
+char __fastcall knob_draw_stub(Ptr note,const float* range) {
+    const auto bounds=at<Vector>(note,32);
+    const auto* begin=reinterpret_cast<const KnobPoint*>(bounds.begin);
+    const auto* end=reinterpret_cast<const KnobPoint*>(bounds.end);
+    const float span=range[2]-range[1];
+    for(auto point=begin+1;point!=end;++point) {
+        const auto& start=point[-1];
+        const bool slam=start.distance==point->distance && start.x!=point->x;
+        KnobSegment segment{0,5,0,start.x,(start.distance-range[1])/span,point->x,
+            (point->distance-range[1]+(slam?point->slam_depth:0.f))/span,slam};
+        knob_sink(0,ptr(segment));
+    }
+    return 1;
+}
+void knob_shape_regression(Layout layout,Ptr range_method,KnobDraw draw) {
+    Fixture f(layout);
+    alignas(16) std::array<KnobPoint,3> points{{{.2f,100.f,0.f,0},{.8f,100.f,30.f,0},{.8f,180.f,0.f,0}}};
+    const auto raw=points;
+    alignas(16) std::array<std::byte,224> note{};
+    std::array<Ptr,3> sink{0,0,reinterpret_cast<Ptr>(knob_sink)};
+    Ptr emitter=ptr(sink);
+    const Ptr begin=ptr(points);
+    at<Ptr>(ptr(note),0)=layout.knob_vtable;
+    at<std::uint32_t>(ptr(note),24)=1;
+    at<float>(ptr(note),28)=1.f;
+    at<Vector>(ptr(note),32)={begin,begin+sizeof(points),begin+sizeof(points)};
+    at<Ptr>(ptr(note),136)=ptr(emitter);
+    at<std::uint8_t>(ptr(note),216)=1;
+
+    check(f.controller.set_locked(f.w,true,LaneSpeedScope::All,1.f),"enable All for the native knob draw");
+    const auto render=[&](Ptr world) {
+        const auto range=draw_range(f,50.f,range_method);
+        rendered_knob_size=0;
+        f.controller.draw_knob(world,draw,ptr(note),range.data());
+        check(rendered_knob_size==2 && rendered_knob[0].slam && !rendered_knob[1].slam,
+              "laser draw must emit both the slam and its following segment");
+        const auto bounds=at<Vector>(ptr(note),32);
+        check(std::memcmp(points.data(),raw.data(),sizeof(points))==0 && bounds.begin==begin &&
+              bounds.end==begin+sizeof(points) && bounds.capacity==bounds.end,
+              "the draw must restore native point storage");
+        check(std::fabs(rendered_knob[1].z1-(180.f-50.f)/(range[2]-range[1]))<.00001f,
+              "the following segment must keep its regular projected endpoint");
+        return rendered_knob[0].z1-rendered_knob[0].z0;
+    };
+    const float thickness=render(f.w);
+    for(const float rate:{.25f,.5f,1.f,1.5f,2.f}) {
+        check(f.controller.set_playback_rate(f.w,rate),"apply playback compensation before the knob draw");
+        check(std::fabs(render(f.w)-thickness)<.00001f,"All must keep slam thickness across playback rates");
+        check(std::fabs(render(f.w+8)-thickness/rate)<.00001f,"foreign worlds must use the native slam draw");
+    }
+    f.controller.release(f.w);
+}
 }
 int wmain(int argc,wchar_t** argv) {
     HMODULE module{};
     try {
-        Layout layout{1,2,3,4,5,6,build,load,destroy}; Ptr range_method{},button_method{};
+        Layout layout{1,2,3,4,5,6,build,load,destroy,{},7}; Ptr range_method{},button_method{};
+        KnobDraw knob_draw=knob_draw_stub;
         if(argc==2) {
             module=LoadLibraryExW(argv[1],nullptr,DONT_RESOLVE_DLL_REFERENCES);
             check(module!=nullptr,"native mapping failed"); std::string reason;
@@ -238,8 +349,11 @@ int wmain(int argc,wchar_t** argv) {
             std::cout<<"Native primary player vtable RVA="<<std::hex<<native_player_primary-base
                      <<", configured="<<a.fumen_player_vtable<<std::dec<<'\n';
             calculator_constructor=reinterpret_cast<Construct>(base+a.lane_timing_constructor);
+            const auto knob=training::native::resolution().knob_draw;
+            check(knob.note_vtable && knob.render,"native TumamiNote renderer must match the reviewed draw ABI");
+            knob_draw=reinterpret_cast<KnobDraw>(base+knob.render);
             layout={base+a.world_vtable,base+a.game_context_vtable,base+a.fumen_player_vtable,base+a.draw_timer_vtable,
-                base+a.fumen_data_vtable,base+a.lane_range_vtable,build,load,destroy,training::native::world_layout()};
+                base+a.fumen_data_vtable,base+a.lane_range_vtable,build,load,destroy,training::native::world_layout(),base+knob.note_vtable};
             range_method=at<Ptr>(base+a.lane_range_vtable,8); button_method=at<Ptr>(base+a.lane_button_vtable,40);
             Ptr append{};
             for(const auto& anchor:training::native::families().front().anchors)
@@ -252,8 +366,10 @@ int wmain(int argc,wchar_t** argv) {
         }
         run(layout,range_method,button_method);
         configured_speed_regression(layout);
+        playback_scope_regression(layout,range_method,button_method);
+        knob_shape_regression(layout,range_method,knob_draw);
         if(module) { MH_Uninitialize(); FreeLibrary(module); }
-        std::cout<<"Lane Speed uniform display, native parameter restore, re-lock, stop/scroll, rebuild cleanup and graph guards passed\n";
+        std::cout<<"Lane Speed uniform display, playback scope, native parameter restore, and knob shape passed\n";
         return 0;
     } catch(const std::exception& error) {
         if(module) { MH_Uninitialize(); FreeLibrary(module); }

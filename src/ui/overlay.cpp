@@ -948,6 +948,12 @@ void draw_settings(Session& session,const State& s) {
     bool lane_speed_locked=s.lane_speed_locked;
     ImGui::BeginDisabled(!s.ready || !s.track.lane_speed_ready);
     if (ImGui::Checkbox(i18n::label("Fix Lane Speed"),&lane_speed_locked)) send(Action::SetLaneSpeedLocked,lane_speed_locked?1.f:0.f);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(-1.f);
+    int lane_speed_scope=static_cast<int>(s.lane_speed_scope);
+    const char* lane_speed_scopes[]={i18n::text("Chart changes only"),i18n::text("All")};
+    if (ImGui::Combo("##lane-speed-scope",&lane_speed_scope,lane_speed_scopes,2))
+        send(Action::SetLaneSpeedScope,static_cast<float>(lane_speed_scope));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",i18n::text("All also compensates for playback rate changes."));
     ImGui::EndDisabled();
     bool camera_locked=s.camera_locked;
     ImGui::BeginDisabled(!s.ready || !s.track.camera_ready);

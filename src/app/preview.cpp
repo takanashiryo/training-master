@@ -23,7 +23,7 @@ public:
     bool reverse(bool value) override { reversing=value; return true; }
     bool sync_reverse_chart(float value) override { position=value; return true; }
     bool seek_chart(float value) override { position=value; return true; }
-    bool lane_speed(bool) override { return true; }
+    bool lane_speed(bool,training::LaneSpeedScope) override { return true; }
     bool gauge(const training::GaugeConfig&) override { return true; }
 };
 std::shared_ptr<const training::Chart> demo_chart() {
