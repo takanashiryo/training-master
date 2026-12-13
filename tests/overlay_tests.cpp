@@ -314,6 +314,33 @@ int main() {
         check(rate_controls.find("0.25x")==std::string::npos,"0.25x shortcut must be removed");
         activate_transport(session,"1.50x"); session.tick(1,false,backend);
         check(session.snapshot().rate==1.5f,"1.5x shortcut must set the playback rate");
+        check(rate_controls.find("Pitch")!=std::string::npos && rate_controls.find("Pitch (")==std::string::npos &&
+              rate_controls.find("Semitone")==std::string::npos && rate_controls.find("Octave")==std::string::npos &&
+              rate_controls.find("Original")==std::string::npos,
+              "the Pitch section must have no unit or reset button");
+        activate_transport(session,"##pitch");
+        auto* controls=ImGui::GetCurrentContext()->NavWindow;
+        check(controls && ImGui::GetCurrentContext()->NavId==controls->GetID("##pitch"),"pitch slider must take focus");
+        auto pitch_rect=controls->NavRectRel[ImGuiNavLayer_Main];
+        pitch_rect.Translate(controls->Pos);
+        io.AddMousePosEvent(pitch_rect.Min.x+1,pitch_rect.GetCenter().y); render(session);
+        io.AddMouseButtonEvent(0,true); render(session); session.tick(1,false,backend);
+        check(session.snapshot().pitch_semitones==-12,"left edge must lower the song by an octave");
+        io.AddMousePosEvent(pitch_rect.Max.x-1,pitch_rect.GetCenter().y); render(session); session.tick(1,false,backend);
+        io.AddMouseButtonEvent(0,false); render(session);
+        check(session.snapshot().pitch_semitones==12 && render(session).find("+12")!=std::string::npos,
+              "dragging right must raise the song by an octave and show a plus sign");
+        // Double-click away from the center so normal slider handling cannot pass as a reset.
+        io.AddMousePosEvent(pitch_rect.Min.x+pitch_rect.GetWidth()*.75f,pitch_rect.GetCenter().y); render(session);
+        io.AddMouseButtonEvent(0,true); render(session); session.tick(1,false,backend);
+        io.AddMouseButtonEvent(0,false); render(session);
+        check(session.snapshot().pitch_semitones==6,"a single click must select an intermediate semitone");
+        io.AddMouseButtonEvent(0,true); render(session); session.tick(1,false,backend);
+        check(session.snapshot().pitch_semitones==0,"double-click must immediately reset pitch");
+        io.AddMousePosEvent(pitch_rect.Min.x+1,pitch_rect.GetCenter().y); render(session); session.tick(1,false,backend);
+        io.AddMouseButtonEvent(0,false); render(session); session.tick(1,false,backend);
+        check(session.snapshot().pitch_semitones==0 && session.snapshot().rate==1.5f,
+              "holding and releasing the second click must preserve original pitch and playback speed");
         activate_transport(session,"Block camera movement"); session.tick(1,false,backend);
         check(!session.snapshot().camera_locked && session.suppress_result(),"camera checkbox must release view without restoring eligibility");
         activate_transport(session,"Enable training for this track"); session.tick(1,false,backend);
@@ -475,7 +502,7 @@ int main() {
         ImGui::ActivateItemByID(combo->GetID("中文")); render(session);
         check(persisted().language==training::i18n::Language::Chinese,"selecting Chinese must save immediately");
         const auto chinese=render(session);
-        for(const char* expected:{"训练大师","偏好设置","通用","语言","判定计数器","循环","播放控制","立即结束","曲目 ID"})
+        for(const char* expected:{"训练大师","偏好设置","通用","语言","判定计数器","循环","播放控制","移调","立即结束","曲目 ID"})
             check(chinese.find(expected)!=std::string::npos,"Chinese UI must translate tabs, options and training controls");
         check(ImGui::FindWindowByName("###Training Master")==panel && ImGui::FindWindowByName(training::i18n::label("Preference"))==options,
               "switching languages must preserve both windows");

@@ -892,9 +892,15 @@ void draw_transport(Session& session,const State& s) {
     // Keep the local drag value while dragging; never overwrite it with snapshots.
     static std::uint64_t editing_generation{};
     static float seek_value{}, rate_value{1};
-    static bool seek_active{};
-    if (editing_generation!=s.generation) { editing_generation=s.generation; seek_value=s.position; rate_value=s.rate; seek_active=false; }
+    static int pitch_value{};
+    static bool seek_active{},pitch_active{};
+    if (editing_generation!=s.generation) {
+        editing_generation=s.generation;
+        rate_value=s.rate;
+        seek_active=pitch_active=false;
+    }
     if (!seek_active) seek_value=s.position;
+    if (!pitch_active) pitch_value=s.pitch_semitones;
     if (!ImGui::IsAnyItemActive()) rate_value=s.rate;
     ImGui::Text("%s / %s",transport_time(seek_value).c_str(),transport_time(s.track.duration).c_str());
     const float gap=ImGui::GetStyle().ItemSpacing.x;
@@ -930,6 +936,21 @@ void draw_transport(Session& session,const State& s) {
         if (state_button(label,{rate_width,0},std::abs(rate_value-rate)<.001f)) { rate_value=rate; send(Action::SetRate,rate); }
         if (rate<1.5f) ImGui::SameLine();
     }
+    section("Pitch");
+    ImGui::BeginDisabled(!s.ready);
+    ImGui::SetNextItemWidth(-1);
+    const bool changed=ImGui::SliderInt("##pitch",&pitch_value,-max_pitch_semitones,max_pitch_semitones,
+                                        pitch_value>0?"%+d":"%d",ImGuiSliderFlags_NoInput);
+    if (ImGui::IsItemActive() && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        ImGui::ClearActiveID(); // Holding the second click must not drag the slider away from zero.
+        pitch_value=0;
+        send(Action::SetPitch,0.f);
+    } else if (changed) {
+        send(Action::SetPitch,static_cast<float>(pitch_value));
+    }
+    pitch_active=ImGui::IsItemActive();
+    ImGui::SetItemTooltip("%s",i18n::text("Adjust in semitones. Double-click to restore the original pitch."));
+    ImGui::EndDisabled();
     ImGui::EndDisabled();
 }
 void draw_settings(Session& session,const State& s) {

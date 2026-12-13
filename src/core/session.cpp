@@ -8,11 +8,17 @@
 
 namespace training {
 namespace {
+void set_pitch(State& state,Backend& backend,int semitones) {
+    if(state.pitch_semitones==semitones) return;
+    state.pitch_semitones=semitones;
+    backend.pitch(semitones);
+}
+
 const char* action_name(Action action) {
     constexpr auto names=std::to_array({"Enable","Disable","Pause","Resume","Seek","SetIn","SetOut","SetLoop",
         "SetRate","Restart","Finish","SetRegion","SetAutoplay","Reverse","SetCameraLocked","SetRepeat",
         "SetLaneSpeedLocked","SetGaugeEnabled","SetGaugeType","SetGaugeInitial","CycleLoop","SetAutoplayMode",
-        "SetHideSongVisuals","TogglePlayback","ReturnToStart","ScrubBy","MarkIn","MarkOut","CycleLoopPaused","SetLaneSpeedScope"});
+        "SetHideSongVisuals","TogglePlayback","ReturnToStart","ScrubBy","MarkIn","MarkOut","CycleLoopPaused","SetLaneSpeedScope","SetPitch"});
     const auto index=static_cast<std::size_t>(action);
     return index<names.size()?names[index]:"Unknown";
 }
@@ -85,6 +91,7 @@ void Session::set_access(TrainingAccess access,Backend& backend) {
 void Session::end_locked(Backend& backend) {
     if (debug_enabled() && state_.playing) trace_state("Session ending",state_);
     if(state_.scrubbing) commit_scrub(backend);
+    set_pitch(state_,backend,0);
     backend.music_gain(1.f);
     backend.release_gauge(); state_.gauge.enabled=false;
     backend.release_lane_speed(); state_.lane_speed_locked=false;
@@ -368,6 +375,7 @@ bool Session::apply(const Command& c, Backend& b) {
     }
     switch (c.action) {
     case Action::Disable:
+        set_pitch(s,b,0);
         if (s.gauge.enabled) { auto config=s.gauge; config.enabled=false; if(!b.gauge(config)) return false; s.gauge.enabled=false; }
         if (s.lane_speed_locked && !b.lane_speed(false,s.lane_speed_scope)) return false;
         s.lane_speed_locked=false;
@@ -451,6 +459,10 @@ bool Session::apply(const Command& c, Backend& b) {
         if (c.value < min_playback_rate || c.value > max_playback_rate) { s.message = "Rate must be between 0.25 and 2.00"; break; }
         if (!b.rate(c.value)) return false;
         s.rate = c.value; break;
+    case Action::SetPitch:
+        if (!s.ready || std::abs(c.value)>max_pitch_semitones || std::trunc(c.value)!=c.value) break;
+        set_pitch(s,b,static_cast<int>(c.value));
+        break;
     case Action::Restart:
         s.position=s.loop?loop_range(s).start:s.in;
         if (!b.seek(s.position) || ((s.gauge.enabled || s.gauge_returning) && !b.reset_gauge())) return false;
@@ -462,6 +474,7 @@ bool Session::apply(const Command& c, Backend& b) {
         s.reversing=s.gauge_returning=false;
         break;
     case Action::Finish:
+        set_pitch(s,b,0);
         b.release_gauge(); s.gauge.enabled=false;
         b.release_lane_speed(); s.lane_speed_locked=false;
         if ((s.reversing && !b.reverse(false)) || !b.rate(1.f) || !b.pause(false) || !b.finish() || !release_rewind_mute(b)) return false;
@@ -556,7 +569,7 @@ void Session::tick(float position, bool native_paused, Backend& b,float elapsed_
         log(LogLevel::Warn,"Transport failed; paused. Results remain blocked. Use Finish Immediately.");
         if (debug_enabled()) trace_state("Transport failure",state_);
         if (state_.reversing) b.reverse(false);
-        b.pause(true); b.rate(1.f);
+        b.pause(true); b.rate(1.f); set_pitch(state_,b,0);
         state_.reversing=false;
         state_.rewinding=state_.scrubbing=false;
         state_.ready = false; state_.paused = true;

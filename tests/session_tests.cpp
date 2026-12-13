@@ -6,9 +6,11 @@
 using namespace training;
 struct Game final:Backend {
     float pos{},speed{1}; bool paused{},finished{},fail{},reversing{},muted{}; int seeks{};
+    int semitones{};
     bool pause(bool p) override { paused=p; return true; }
     bool seek(float p) override { if(fail) return false; pos=p; ++seeks; return true; }
     bool rate(float r) override { speed=r; return true; }
+    void pitch(int value) override { semitones=value; }
     bool finish() override { finished=true; return true; }
     bool reverse(bool value) override { reversing=value; return !fail; }
     bool sync_reverse_chart(float p) override { pos=p; return !fail; }
@@ -63,6 +65,35 @@ int main() {
         }
         for(int mode=-1;mode<=12;++mode)
             check(training_mode_allowed(mode)==(mode==0 || mode==6),"only native Normal and Premium Time mode IDs are allowed");
+        {
+            Session music; Game backend; begin(music);
+            command(music,Action::SetPitch,7); tick(music,backend,10);
+            check(!music.snapshot().enabled && !backend.semitones,"pitch requires training");
+            command(music,Action::Enable); command(music,Action::SetRate,.75f); tick(music,backend,0);
+            for(int value:{12,-12,0,7}) {
+                command(music,Action::SetPitch,static_cast<float>(value)); tick(music,backend,10);
+                const auto state=music.snapshot();
+                check(state.pitch_semitones==value && backend.semitones==value,"pitch must reach the music bus");
+                check(state.rate==.75f && backend.speed==.75f && !backend.paused && backend.pos==10 && !backend.seeks,
+                      "changing pitch must preserve playback speed and cursor");
+            }
+            for(float invalid:{-13.f,13.f,2.5f,std::numeric_limits<float>::quiet_NaN()}) {
+                command(music,Action::SetPitch,invalid); tick(music,backend,10);
+                check(backend.semitones==7,"only whole semitones within an octave are accepted");
+            }
+            command(music,Action::Pause); command(music,Action::SetPitch,-3); tick(music,backend,10);
+            check(backend.paused && backend.semitones==-3,"adjusting pitch while paused must not start playback");
+            command(music,Action::Seek,20); command(music,Action::Resume); tick(music,backend,10);
+            check(!backend.paused && backend.semitones==-3,"seek and resume must retain pitch");
+            command(music,Action::Disable); tick(music,backend,20);
+            check(!music.snapshot().pitch_semitones && !backend.semitones,"disabling training restores pitch");
+            command(music,Action::Enable); command(music,Action::SetPitch,3); tick(music,backend,0);
+            command(music,Action::Finish); tick(music,backend,1);
+            check(backend.finished && !music.snapshot().pitch_semitones && !backend.semitones,"finish restores pitch");
+            begin(music); command(music,Action::Enable); command(music,Action::SetPitch,1); tick(music,backend,0);
+            music.end(backend);
+            check(!music.snapshot().pitch_semitones && !backend.semitones,"track teardown restores pitch");
+        }
         Session s; Game g; begin(s);
         check(!s.snapshot().enabled && !s.suppress_result(),"must default off");
         command(s,Action::Seek,50); tick(s,g,0); check(g.seeks==0,"off ignores transport");

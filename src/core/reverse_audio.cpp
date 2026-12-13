@@ -105,16 +105,20 @@ void ReversePlayer::seek(double seconds) { if (const auto c=command_.load()) { a
 void ReversePlayer::pause(bool value) { if (const auto c=command_.load()) { auto next=*c; next.seconds=position(); next.paused=value; publish(std::move(next)); } }
 void ReversePlayer::rate(float value) { if (const auto c=command_.load()) { auto next=*c; next.seconds=position(); next.rate=std::clamp(value,min_playback_rate,max_playback_rate); publish(std::move(next)); } }
 void ReversePlayer::stop() { command_.store(nullptr); }
-bool ReversePlayer::render(std::span<float> output) {
+bool ReversePlayer::render(std::span<float> output,int pitch_semitones) {
     const auto command=command_.load();
     if (!command) { active_.reset(); return false; }
-    if (active_!=command) { active_=command; cursor_=command->seconds*PcmClip::sample_rate; }
+    if (active_!=command) {
+        active_=command;
+        cursor_=command->seconds*PcmClip::sample_rate;
+        pitch_.reset();
+    }
     std::fill(output.begin(),output.end(),0.f);
     if (!command->paused) {
         const auto& samples=command->clip->samples;
         const auto frames=samples.size()/2;
-        for (std::size_t frame=0;frame<output.size()/2;++frame) {
-            if (cursor_<=0.) continue;
+        std::size_t frame=0;
+        for (;frame<output.size()/2 && cursor_>0.;++frame) {
             cursor_=std::max(0.,cursor_-command->rate);
             if (cursor_>=static_cast<double>(frames)) continue;
             const auto a=static_cast<std::size_t>(cursor_),b=std::min(a+1,frames-1);
@@ -122,6 +126,7 @@ bool ReversePlayer::render(std::span<float> output) {
             for (unsigned channel=0;channel<2;++channel)
                 output[frame*2+channel]=(samples[a*2+channel]*(1-mix)+samples[b*2+channel]*mix)*command->gain;
         }
+        pitch_.process(output.first(frame*2),pitch_semitones);
     }
     position_.store(cursor_/PcmClip::sample_rate);
     consumed_epoch_.store(command->epoch,std::memory_order_release);

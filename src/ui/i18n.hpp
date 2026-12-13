@@ -66,6 +66,8 @@ inline constexpr Translation catalog[]{
     TM_TEXT("Use Finish Immediately to exit training.","请使用“立即结束”退出训练。"),
     TM_TEXT("Transport","播放控制"),
     TM_TEXT("Playback rate","播放倍率"),
+    TM_TEXT("Pitch","移调"),
+    TM_TEXT("Adjust in semitones. Double-click to restore the original pitch.","按半音调节，双击滑块恢复原调。"),
     TM_TEXT("Setting","设置"),
     TM_TEXT("AutoPlay","自动演奏"),
     TM_TEXT("Hide song visuals (Experimental)","隐藏歌曲演出（实验性）"),

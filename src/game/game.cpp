@@ -1,5 +1,6 @@
 #include "game/game.hpp"
 #include "core/audio_envelope.hpp"
+#include "core/pitch_shift.hpp"
 #include "core/judgment.hpp"
 #include "native/profile.hpp"
 #include "game/scene_transition.hpp"
@@ -80,6 +81,7 @@ thread_local bool suppress_posteffects{};
 thread_local bool judgment_recording{};
 thread_local judgment_filter::Region judgment_region{};
 std::atomic<float> requested_rate{1.f};
+std::atomic<int> requested_pitch{};
 std::atomic<bool> feeder_seen{};
 std::atomic<bool> music_muted{};
 std::atomic<float> music_envelope_gain{1.f};
@@ -233,6 +235,7 @@ public:
         if (reverse_player.owns_bus()) reverse_player.rate(value);
         debug_log("Synchronized chart/music rate: %.2f",value); return true;
     }
+    void pitch(int semitones) override { requested_pitch=semitones; }
     bool finish() override {
         // Native cleanup is also the recovery path after a failed seek.
         return prepare_training_finish(image,world);
@@ -787,27 +790,32 @@ std::uint32_t __fastcall feed_hook(Ptr feeder,void* out,std::uint32_t size) {
     thread_local float applied=1.f;
     thread_local std::uint64_t flushed{};
     thread_local AudioEnvelope envelope;
+    thread_local PitchShifter pitch;
     feeder_seen=true;
     if (music_muted.load() && out) {
         std::memset(out,0,size);
         envelope.reset(0.f);
         return size;
     }
-    if (out && size%8==0 && reverse_player.render({static_cast<float*>(out),size/sizeof(float)})) {
+    const int semitones=requested_pitch.load();
+    if (out && size%8==0 && reverse_player.render({static_cast<float*>(out),size/sizeof(float)},semitones)) {
         envelope.apply({static_cast<float*>(out),size/sizeof(float)},music_envelope_gain.load());
         return size;
     }
-    if (seen_feeder!=feeder) { seen_feeder=feeder; applied=1.f; flushed=flush_generation.load(); }
+    if (seen_feeder!=feeder) { seen_feeder=feeder; applied=1.f; flushed=flush_generation.load(); pitch.reset(); }
     const auto generation=flush_generation.load();
-    if (flushed!=generation) { flush_vocoder(feeder); flushed=generation; }
+    if (flushed!=generation) { flush_vocoder(feeder); flushed=generation; pitch.reset(); }
     const float desired=requested_rate.load();
     if (desired!=applied) {
         fn<void(__fastcall*)(Ptr,float)>(native::addresses().audio_rate)(feeder,desired);
         applied=desired;
     }
     const auto written=original_feed(feeder,out,size);
-    if(out && written<=size && written%8==0)
-        envelope.apply({static_cast<float*>(out),written/sizeof(float)},music_envelope_gain.load());
+    if(out && written<=size && written%8==0) {
+        std::span<float> stereo{static_cast<float*>(out),written/sizeof(float)};
+        pitch.process(stereo,semitones);
+        envelope.apply(stereo,music_envelope_gain.load());
+    }
     return written;
 }
 }

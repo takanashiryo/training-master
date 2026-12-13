@@ -1,5 +1,6 @@
 #pragma once
 #include "core/atomic_shared_ptr.hpp"
+#include "core/pitch_shift.hpp"
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -38,13 +39,14 @@ public:
     bool owns_bus() const { return command_.load()!=nullptr; }
     double position() const;
     // Interleaved stereo frames. Returns true even while paused (silence replaces native music).
-    bool render(std::span<float> output);
+    bool render(std::span<float> output,int pitch_semitones=0);
 private:
     struct Command { std::shared_ptr<const PcmClip> clip; double seconds{}; float rate{1},gain{1}; bool paused{}; std::uint64_t epoch{}; };
     void publish(Command);
     AtomicSharedPtr<const Command> command_;
     std::uint64_t next_epoch_{}; // producer only
     std::shared_ptr<const Command> active_; // audio thread only
+    PitchShifter pitch_;
     double cursor_{};
     std::atomic<double> position_{};
     std::atomic<std::uint64_t> consumed_epoch_{};

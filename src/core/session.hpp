@@ -32,6 +32,7 @@ struct State {
     Track track;
     bool playing{}, enabled{}, tainted{}, paused{}, loop{}, ready{},autoplay{};
     float position{}, in{}, out{}, rate{1.f};
+    int pitch_semitones{};
     std::uint64_t loops{}, blocked_results{};
     std::string message{"Waiting for gameplay"};
     bool reversing{};
@@ -52,7 +53,7 @@ struct State {
 struct LoopRange { float start{},end{}; };
 LoopRange loop_range(const State& state);
 float loop_gain(const State& state);
-enum class Action { Enable, Disable, Pause, Resume, Seek, SetIn, SetOut, SetLoop, SetRate, Restart, Finish, SetRegion, SetAutoplay, Reverse, SetCameraLocked, SetRepeat, SetLaneSpeedLocked, SetGaugeEnabled, SetGaugeType, SetGaugeInitial, CycleLoop, SetAutoplayMode, SetHideSongVisuals, TogglePlayback, ReturnToStart, ScrubBy, MarkIn, MarkOut, CycleLoopPaused, SetLaneSpeedScope };
+enum class Action { Enable, Disable, Pause, Resume, Seek, SetIn, SetOut, SetLoop, SetRate, Restart, Finish, SetRegion, SetAutoplay, Reverse, SetCameraLocked, SetRepeat, SetLaneSpeedLocked, SetGaugeEnabled, SetGaugeType, SetGaugeInitial, CycleLoop, SetAutoplayMode, SetHideSongVisuals, TogglePlayback, ReturnToStart, ScrubBy, MarkIn, MarkOut, CycleLoopPaused, SetLaneSpeedScope, SetPitch };
 struct Command { std::uint64_t generation; Action action; float value{}, end{}; };
 class Backend {
 public:
@@ -60,6 +61,7 @@ public:
     virtual bool pause(bool value) = 0;
     virtual bool seek(float seconds) = 0;
     virtual bool rate(float value) = 0;
+    virtual void pitch(int) {}
     virtual bool finish() = 0;
     virtual bool reverse(bool) { return false; }
     virtual bool sync_reverse_chart(float) { return true; }
