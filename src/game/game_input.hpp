@@ -2,8 +2,7 @@
 #include "game/shortcuts.hpp"
 
 namespace training {
-// The slot and the three button/encoder offsets are verified together by the
-// native resolver before this read-only adapter is enabled.
+// Each fixed profile supplies the input slot for this button/encoder layout.
 bool read_game_input(std::uintptr_t device_slot,GameInput& input);
 using GameInputCheckUpdate=void(__fastcall*)(std::uintptr_t);
 // Dispatch the native checker normally outside the owned practice world.

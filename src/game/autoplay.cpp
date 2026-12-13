@@ -3,7 +3,7 @@
 
 namespace training::autoplay {
 namespace {
-autoplay_discovery::Layout layout;
+Layout layout;
 std::atomic<std::uint64_t> updates{},overrides{},faults{},last_tick{};
 std::array<std::atomic<std::uint64_t>,11> judgments{};
 std::atomic<float> last_error{};
@@ -41,7 +41,7 @@ unsigned char* flags(std::uintptr_t world) {
     } __except(EXCEPTION_EXECUTE_HANDLER) { ++faults; faulted=true; return nullptr; }
 }
 }
-void configure(const autoplay_discovery::Layout& value) {
+void configure(const Layout& value) {
     layout=value; begin_track(); clear_counters();
 }
 void begin_track() { faulted=false; native=false; effective=false; last_tick=0; }
@@ -49,8 +49,7 @@ void update(std::uintptr_t world,bool enabled,Update original,AutoplayMode mode)
     ++updates; last_tick=GetTickCount64();
     auto flag=layout.world_vtable && !faulted.load()?flags(world):nullptr;
     const unsigned char before=flag?*flag:0;
-    const bool force=flag && enabled && valid_autoplay_mode(static_cast<int>(mode)) &&
-        (mode==AutoplayMode::All || layout.note_gate);
+    const bool force=flag && enabled && valid_autoplay_mode(static_cast<int>(mode));
     const auto previous_flag=selective_flag;
     const auto previous_mode=selective_mode;
     const auto previous_native=selective_native;

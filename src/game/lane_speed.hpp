@@ -15,6 +15,7 @@ struct Layout {
     Build build{}; Load load{}; Destroy destroy{};
     native::WorldLayout world{};
     Ptr knob_vtable{};
+    std::uint32_t context_offset{168};
 };
 // Game-thread owner. The chart's raw timing/notes are never modified. A native
 // rebuild owns its new display objects, including the uniform timing calculator.

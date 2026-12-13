@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <filesystem>
+#include <string>
 #include <string_view>
 #include <stdexcept>
 #include <cstdint>
@@ -41,8 +43,10 @@ inline constexpr Entry entries[]={
     {0x1277e80,{0x1277e80,0x1277e80,0x1271e90,0x126fe40,0x1268d90,0x1256b70,0x11eb988,0x11eb978,0x11de698,0x11dd5e8,0x11da5c8,0x11cc5d8,0x11c95c8,0x11c8548,0x11fb9e0,0x1296e80}},
     {0x1277e88,{0x1277e88,0x1277e88,0x1271e98,0x126fe48,0x1268d98,0x1256b78,0x11eb990,0x11eb980,0x11de6a0,0x11dd5f0,0x11da5d0,0x11cc5e0,0x11c95d0,0x11c8550,0x11fb9e8,0x1296e88}},
 };
-inline int select(std::string_view diagnostic) {
-    for(unsigned i=0;i<version_count;++i) if(diagnostic.find(hashes[i])!=std::string_view::npos) return static_cast<int>(i);
+std::string hash_file(const std::filesystem::path& path);
+inline int select(const std::filesystem::path& path) {
+    const auto digest=hash_file(path);
+    for(unsigned i=0;i<version_count;++i) if(digest==hashes[i]) return static_cast<int>(i);
     return -1;
 }
 inline std::uintptr_t rva(int version,std::uintptr_t original) {

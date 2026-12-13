@@ -1,5 +1,6 @@
 #pragma once
 #include "native/native_layout.hpp"
+#include "native/pe_image.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -14,13 +15,7 @@ enum class Symbol {
 #undef TM_SYMBOL
     Count, None=Count
 };
-struct Addresses {
-#define TM_SYMBOL(name, kind) std::uintptr_t name{};
-#include "native/profile_symbols.inc"
-#undef TM_SYMBOL
-};
 enum class ReferenceKind { Relative32, ImageRelative32 };
-enum class Access { Code, ReadOnly, Writable, Internal, ImageBase };
 struct Reference {
     std::size_t operand{}, next{};
     Symbol target{Symbol::None};
@@ -58,6 +53,11 @@ struct Family {
     // EG owns a typed result pointer; NABLA exposes an RTTI-casting getter.
     bool direct_stage_data{};
 };
+struct Addresses {
+#define TM_SYMBOL(name, kind) std::uintptr_t name{};
+#include "native/profile_symbols.inc"
+#undef TM_SYMBOL
+};
 struct KnobDrawLayout {
     std::uintptr_t note_vtable{},render{};
 };
@@ -68,6 +68,7 @@ struct Resolution {
     WorldLayout world{};
     ResultLayout result{};
     bool chart_gauge_gain{true};
+    bool direct_stage_data{};
     std::string family;
     unsigned interface_methods{};
     std::vector<std::string> details;
@@ -75,9 +76,11 @@ struct Resolution {
 // Bounded inspection of a mapped PE image; no code execution or hooks.
 bool resolve_image(std::span<const std::byte> image,std::uintptr_t base,
                    const Family& family,Resolution& result,std::string& reason);
-// Runtime entry: builds shared RTTI evidence once, then evaluates all families.
+// Offline generator: builds shared RTTI evidence once, then evaluates all families.
 bool resolve_image(std::span<const std::byte> image,std::uintptr_t base,
                    Resolution& result,std::string& reason);
+// Estimate a single family and retain unambiguous evidence for manual review.
+// Never called by the runtime or accepted as a verified resolution.
+Resolution draft_image(std::span<const std::byte> image,std::uintptr_t base);
 std::span<const Family> families();
-std::string_view symbol_name(Symbol symbol);
 }

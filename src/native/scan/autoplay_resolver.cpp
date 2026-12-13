@@ -1,4 +1,4 @@
-#include "game/autoplay_resolver.hpp"
+#include "native/scan/autoplay_resolver.hpp"
 #include <hde/hde64.h>
 #include <algorithm>
 #include <cstring>
@@ -8,7 +8,7 @@
 
 namespace training::autoplay_discovery {
 namespace {
-#include "game/judgment_patterns.inc"
+#include "native/scan/judgment_patterns.inc"
 struct Region { std::uint32_t rva, size; bool code; };
 struct Function { std::uint32_t begin, end; };
 
@@ -269,11 +269,14 @@ Result resolve_impl(HMODULE module) {
     const auto referee = image.vtable(".?AVNoteReferee@Game@@");
     const auto context = image.vtable(".?AVGameContext@Game@@");
     const auto timer = image.vtable(".?AVGameTimer@Game@@");
-    if (!world || !referee || !context || !timer) return {{}, "Required RTTI/primary vtable missing or ambiguous"};
+    // Keep independent hits in an incomplete offline draft. A failed group
+    // contributes no ambiguous addresses and still makes the scan fail.
+    const char* error{};
+    if (!world || !referee || !context || !timer) error="Required RTTI/primary vtable missing or ambiguous";
     Layout layout{};
-    layout.world_vtable = reinterpret_cast<std::uintptr_t>(image.base + world);
-    layout.context_vtable = reinterpret_cast<std::uintptr_t>(image.base + context);
-    layout.timer_vtable = reinterpret_cast<std::uintptr_t>(image.base + timer);
+    if(world) layout.world_vtable = reinterpret_cast<std::uintptr_t>(image.base + world);
+    if(context) layout.context_vtable = reinterpret_cast<std::uintptr_t>(image.base + context);
+    if(timer) layout.timer_vtable = reinterpret_cast<std::uintptr_t>(image.base + timer);
     unsigned updates = 0, judges = 0, loads = 0, clocks = 0;
     for (auto method : image.methods(world)) {
         const auto f = image.function(method);
@@ -296,7 +299,7 @@ Result resolve_impl(HMODULE module) {
     // GameWorld's separate draw method dispatches both component lists via
     // virtual slot 2. DrawEvent listeners (including VOL cursors) run here,
     // after the update hook has left its thread-local world scope.
-    if (image.in_region(world+32,8,false)) {
+    if (world && image.in_region(world+32,8,false)) {
         const auto draw=image.rva_of(image.read<std::uintptr_t>(world+32));
         const auto f=image.function(draw);
         const auto dispatch=matches(image,f,{0x48,0x8b,0x0b,0x48,0x8b,0x01,0xff,0x50,0x10,0x48,0x83,0xc3,0x10});
@@ -320,9 +323,14 @@ Result resolve_impl(HMODULE module) {
             }
         }
     }
-    if (updates != 1 || loads != 1) return {{}, "GameWorld update/MainLoad structure missing, modified or ambiguous"};
-    if (!field(layout.context) || !field(layout.flags) || layout.flags >= 128 || !field(layout.timer) || layout.context == layout.timer)
-        return {{}, "Invalid extracted GameWorld/GameFlags fields"};
+    if(updates!=1 || !field(layout.timer)) {
+        layout.update=0; layout.timer=0;
+        if(!error) error="GameWorld update missing, modified or ambiguous";
+    }
+    if(loads!=1 || !field(layout.context) || !field(layout.flags) || layout.flags>=128 || layout.context==layout.timer) {
+        layout.context=layout.flags=0;
+        if(!error) error="GameWorld MainLoad fields missing, modified or ambiguous";
+    }
     for (auto method : image.methods(referee)) {
         const auto f = image.function(method);
         if (!clean_entry(image,f)) continue;
@@ -333,7 +341,10 @@ Result resolve_impl(HMODULE module) {
             ++judges; layout.judge = reinterpret_cast<std::uintptr_t>(image.base + method);
         }
     }
-    if (judges != 1) return {{}, "AutoJudge structure missing, modified or ambiguous"};
+    if(judges!=1) {
+        layout.judge=0;
+        if(!error) error="AutoJudge structure missing, modified or ambiguous";
+    }
     // IsJudged runs before each note's manual/automatic dispatch AND follow
     // update. Identify its note-ID lookup, FNV hash and 40-byte result walk.
     unsigned gates=0;
@@ -364,7 +375,10 @@ Result resolve_impl(HMODULE module) {
         layout.time_enabled >= 128 || layout.time_base == layout.time_offset ||
         (layout.time_enabled >= layout.time_base && layout.time_enabled < layout.time_base+4) ||
         (layout.time_enabled >= layout.time_offset && layout.time_enabled < layout.time_offset+4))
-        return {{}, "GameTimer accessor/layout missing or ambiguous"};
+    {
+        layout.time_enabled=layout.time_base=layout.time_offset=0;
+        if(!error) error="GameTimer accessor/layout missing or ambiguous";
+    }
     // Optional score callback. Full-body signatures preserve every layout and
     // branch byte; only six/eight audited rel32 operands vary across builds.
     // Failure affects the counter only, not existing AutoPlay or training.
@@ -474,8 +488,22 @@ Result resolve_impl(HMODULE module) {
         ++judgment_matches;
         layout.judgment_event=reinterpret_cast<std::uintptr_t>(image.base+f.begin);
         layout.judgment_gauge=reinterpret_cast<std::uintptr_t>(image.base+target);
+        // The two reviewed callbacks load the secondary gauge interface at
+        // different instruction offsets. Preserve the actual operand per build.
+        for(const auto offset:{539u,569u}) {
+            const auto at=f.begin+offset;
+            if(image.base[at-3]!=0x4c || image.base[at-2]!=0x8d || image.base[at-1]!=0x05) continue;
+            const auto table=static_cast<std::int64_t>(at)+4+image.read<std::int32_t>(at);
+            if(table<=0 || table>=image.size || !image.in_region(static_cast<std::uint32_t>(table),144,false)) continue;
+            layout.judgment_gauge_operand=offset;
+            layout.judgment_gauge_vtable=reinterpret_cast<std::uintptr_t>(image.base+table);
+            break;
+        }
     }
-    if(judgment_matches!=1) layout.judgment_event=layout.judgment_gauge=0;
+    if(judgment_matches!=1) {
+        layout.judgment_event=layout.judgment_gauge=layout.judgment_gauge_vtable=0;
+        layout.judgment_gauge_operand=0;
+    }
     // Native option wrapper: option index 79 (EARLY/LATE palette), with a
     // default of 2. Full wrapper + accessor bodies, both calls and RTTI names
     // are verified before the game thread is allowed to call it.
@@ -662,7 +690,7 @@ Result resolve_impl(HMODULE module) {
         }
     }
     layout.input_device_slot=resolve_game_input(image,layout);
-    return {layout, nullptr};
+    return {layout,error};
 }
 
 Result resolve_cpp(HMODULE module) {

@@ -31,7 +31,7 @@ bool Controller::bind(Ptr world,Binding& result,const char** reason) const {
         Binding b; b.world=world;
         if(reason) *reason="world vtable mismatch";
         if(field<Ptr>(world,0)!=layout_.world_vtable) return false;
-        b.context=field<Ptr>(world,168); b.player=field<Ptr>(world,200);
+        b.context=field<Ptr>(world,layout_.context_offset); b.player=field<Ptr>(world,200);
         b.draw=field<Ptr>(world,248); b.chart=field<Ptr>(world,152);
         b.input=field<Ptr>(world,layout_.world.input); b.converter=field<Ptr>(world,layout_.world.converter);
         if(reason) *reason="world object graph or vtable mismatch";

@@ -40,7 +40,7 @@ void* __fastcall allocate(std::size_t size) {
 void __fastcall release(void* p) { if (p) { allocations.erase(p); std::free(p); } }
 Ptr __fastcall rtti() { return reinterpret_cast<Ptr>(active); }
 Ptr __fastcall convert(Ptr output,Ptr record) {
-    converted.push_back(at<unsigned>(record,training::native::result_layout().field(1708)));
+    converted.push_back(at<unsigned>(record,training::native::profile().result.field(1708)));
     std::memset(reinterpret_cast<void*>(output),0,2288);
     return output;
 }
@@ -59,7 +59,9 @@ int wmain(int argc,wchar_t** argv) {
     const Ptr image=reinterpret_cast<Ptr>(module);
     std::string reason;
     if (!training::native::validate(module,reason)) { std::cerr<<reason<<'\n'; FreeLibrary(module); return 2; }
-    const int fixture=native_fixture::select(reason);
+    const auto& build=training::native::profile();
+    const auto& a=build.points;
+    const int fixture=native_fixture::select(argv[1]);
     if(fixture<0) { FreeLibrary(module); return 77; }
     const auto rva=[&](Ptr old) { return native_fixture::rva(fixture,old); };
     int result=0;
@@ -70,39 +72,39 @@ int wmain(int argc,wchar_t** argv) {
         hook(image,rva(0x751600),reinterpret_cast<void*>(release));
         hook(image,rva(0x7dc7c0),reinterpret_cast<void*>(rtti));
         hook(image,rva(0x5d1460),reinterpret_cast<void*>(convert));
-        hook(image,training::native::addresses().stage_limit,reinterpret_cast<void*>(stage_limit));
-        if(training::native::addresses().timed_stage_limit) hook(image,training::native::addresses().timed_stage_limit,reinterpret_cast<void*>(timed_limit));
+        hook(image,a.stage_limit.rva,reinterpret_cast<void*>(stage_limit));
+        if(a.timed_stage_limit.rva) hook(image,a.timed_stage_limit.rva,reinterpret_cast<void*>(timed_limit));
         hook(image,rva(0x5d36e0),reinterpret_cast<void*>(continue_override));
         hook(image,rva(0x79f83c),reinterpret_cast<void*>(clock_frequency));
         hook(image,rva(0x79f820),reinterpret_cast<void*>(clock_now));
-        at<int>(image,training::native::addresses().game_mode)=3;
+        at<int>(image,a.game_mode.rva)=3;
         DWORD old{};
         check(VirtualProtect(reinterpret_cast<void*>(image+rva(0x884ef8)),sizeof(Ptr),PAGE_READWRITE,&old)!=0,"XML test IAT access");
         original_xml=at<Ptr>(image,rva(0x884ef8));
         at<Ptr>(image,rva(0x884ef8))=reinterpret_cast<Ptr>(xml);
         DWORD unused{}; VirtualProtect(reinterpret_cast<void*>(image+rva(0x884ef8)),sizeof(Ptr),old,&unused);
         Data data; active=&data;
-        data.vtable=image+training::native::addresses().stage_result_vtable;
-        if(training::native::addresses().stage_data_slot)
-            at<Ptr>(image,training::native::addresses().stage_data_slot)=reinterpret_cast<Ptr>(&data);
+        data.vtable=image+a.stage_result_vtable.rva;
+        if(a.stage_data_slot.rva)
+            at<Ptr>(image,a.stage_data_slot.rva)=reinterpret_cast<Ptr>(&data);
         check(training::native::stage_result(image)==reinterpret_cast<Ptr>(&data),"native stage object access");
         data.vtable=0;
         check(!training::native::stage_result(image),"reject unexpected stage object type");
-        data.vtable=image+training::native::addresses().stage_result_vtable;
-        const auto serialize=reinterpret_cast<training::NativeSerialize>(image+training::native::addresses().serialize_result);
-        const auto native_continue=reinterpret_cast<training::NativeContinue>(image+training::native::addresses().can_continue);
+        data.vtable=image+a.stage_result_vtable.rva;
+        const auto serialize=reinterpret_cast<training::NativeSerialize>(image+a.serialize_result.rva);
+        const auto native_continue=reinterpret_cast<training::NativeContinue>(image+a.can_continue.rva);
         const auto can_continue=[&] { return training::can_continue_practice_safe(image,reinterpret_cast<Ptr>(&data),native_continue); };
         const auto save=[&](int play_id) {
-            at<int>(image,training::native::addresses().play_id)=play_id;
+            at<int>(image,a.play_id.rva)=play_id;
             converted.clear(); tracks=0;
             check(training::serialize_practice_safe(image,reinterpret_cast<Ptr>(&data),0,serialize)==1,"serialize result");
         };
-        std::array<std::byte,236> options{};
+        training::TrackOptions options{};
         {
             training::PracticeStageRecord record(0,1234,3,options);
             check(training::append_practice_stage(image,reinterpret_cast<Ptr>(&data),record),"practice must consume one stage");
         } // Borrowed template dies here: native copy must own all its containers.
-        check(data.count==1 && data.end-data.begin==training::stage_stride(),"count and native vector must advance together");
+        check(data.count==1 && data.end-data.begin==build.result.stride,"count and native vector must advance together");
         check(can_continue(),"after first practice the next paid stage must be available");
         check(training::decide_practice_flow(image,0,43,18,native_continue,flow_probe)==18 && decided_state==43,
               "first practice must return selection through native parent flow");
@@ -113,11 +115,11 @@ int wmain(int argc,wchar_t** argv) {
         // A later ordinary result remains eligible, with its true stage number.
         {
             training::PracticeStageRecord record(1,5678,2,options);
-            at<unsigned>(record.address(),training::native::result_layout().tag)=0;
-            at<unsigned>(record.address(),training::native::result_layout().field(248))=2;
-            at<std::uint8_t>(record.address(),training::native::result_layout().excluded)=0;
+            at<unsigned>(record.address(),build.result.tag)=0;
+            at<unsigned>(record.address(),build.result.field(248))=2;
+            at<std::uint8_t>(record.address(),build.result.excluded)=0;
             using Append=void(__fastcall*)(Ptr,Ptr);
-            reinterpret_cast<Append>(image+training::native::addresses().append_result)(reinterpret_cast<Ptr>(&data),record.address());
+            reinterpret_cast<Append>(image+a.append_result.rva)(reinterpret_cast<Ptr>(&data),record.address());
         }
         save(1); check(converted==std::vector<unsigned>{5678} && tracks==1,"mixed save must include only ordinary track");
         save(0); check(converted==std::vector<unsigned>{5678} && tracks==1,"ordinary last-track fallback still saves");
@@ -132,64 +134,64 @@ int wmain(int argc,wchar_t** argv) {
                       "last practice must use native post-result routing, not reopen selection indefinitely");
             }
         }
-        check(data.count==10 && data.end-data.begin==10*training::stage_stride(),"reallocation preserves stage-count invariant");
+        check(data.count==10 && data.end-data.begin==10*build.result.stride,"reallocation preserves stage-count invariant");
         for (unsigned i=0;i<10;++i) {
-            const auto p=data.begin+i*training::stage_stride();
-            check(at<unsigned>(p,training::native::result_layout().field(1700))==i,"native growth preserves ordinal");
+            const auto p=data.begin+i*build.result.stride;
+            check(at<unsigned>(p,build.result.field(1700))==i,"native growth preserves ordinal");
             check((i==1)==!training::is_practice_stage(p),"native copies preserve private tag");
         }
         save(1); check(converted==std::vector<unsigned>{5678} && tracks==1,"growth must not expose practice to save");
         save(0); check(converted.empty() && tracks==0,"last-practice fallback after mixed history");
-        at<std::uint8_t>(data.begin,training::native::result_layout().excluded)=0;
+        at<std::uint8_t>(data.begin,build.result.excluded)=0;
         save(1); check(converted==std::vector<unsigned>{5678} && tracks==1,"save guard must restore practice exclusion flag");
         // Premium Time is game mode 6, independent of course options 1/18.
         // Execute the real native stopwatch branch with a deterministic QPC.
-        at<int>(image,training::native::addresses().game_mode)=6;
+        at<int>(image,a.game_mode.rva)=6;
         alignas(8) std::array<std::byte,1664> world{};
         const Ptr world_address=reinterpret_cast<Ptr>(world.data());
-        at<Ptr>(world_address,0)=image+training::native::addresses().world_vtable;
+        at<Ptr>(world_address,0)=image+a.world_vtable.rva;
         // The native selection UI reads PlayerSetting +44/+48 after scene recreation.
         // Emulate a prior selection and a different training song using the exact
         // resolved global and the game's validated primary vtable.
         alignas(8) std::array<std::byte,128> player_settings{};
         const Ptr setting_address=reinterpret_cast<Ptr>(player_settings.data());
-        const Ptr setting_global=image+training::native::addresses().player_settings;
+        const Ptr setting_global=image+a.player_settings.rva;
         const Ptr old_setting=at<Ptr>(setting_global,0);
         at<Ptr>(setting_global,0)=setting_address;
-        at<Ptr>(setting_address,0)=image+training::native::addresses().player_settings_vtable;
+        at<Ptr>(setting_address,0)=image+a.player_settings_vtable.rva;
         at<unsigned>(setting_address,44)=100; at<unsigned>(setting_address,48)=1;
-        at<unsigned>(world_address,training::native::world_layout().music)=5678;
-        at<unsigned>(world_address,training::native::world_layout().music+4)=4;
+        at<unsigned>(world_address,build.world.music)=5678;
+        at<unsigned>(world_address,build.world.music+4)=4;
         check(training::remember_practice_selection(image,world_address),"training exit must update native selection memory");
         check(at<unsigned>(setting_address,44)==5678 && at<unsigned>(setting_address,48)==4,
               "returning to song selection must retain the trained music and difficulty");
-        at<unsigned>(world_address,training::native::world_layout().music+4)=99;
+        at<unsigned>(world_address,build.world.music+4)=99;
         check(training::remember_practice_selection(image,world_address) && at<unsigned>(setting_address,48)==0,
               "invalid difficulty must use the native fallback");
         at<Ptr>(setting_address,0)=0;
         check(!training::remember_practice_selection(image,world_address) && at<unsigned>(setting_address,44)==5678,
               "unexpected settings object must not be modified");
         at<Ptr>(setting_global,0)=old_setting;
-        at<std::uint8_t>(world_address,training::native::world_layout().demo+12)=at<std::uint8_t>(world_address,training::native::world_layout().demo+13)=at<std::uint8_t>(world_address,training::native::world_layout().no_fail)=1;
+        at<std::uint8_t>(world_address,build.world.demo+12)=at<std::uint8_t>(world_address,build.world.demo+13)=at<std::uint8_t>(world_address,build.world.no_fail)=1;
         check(training::supports_training_world(image,world_address),"Premium Time world flags must allow training");
-        at<int>(image,training::native::addresses().game_mode)=0;
+        at<int>(image,a.game_mode.rva)=0;
         check(!training::supports_training_world(image,world_address),"Normal must still reject unsupported no-fail worlds");
-        at<std::uint8_t>(world_address,training::native::world_layout().no_fail)=0;
+        at<std::uint8_t>(world_address,build.world.no_fail)=0;
         check(training::supports_training_world(image,world_address),"Normal support must remain available");
         for(int mode=-1;mode<=12;++mode) {
-            at<int>(image,training::native::addresses().game_mode)=mode;
-            at<std::uint8_t>(world_address,training::native::world_layout().no_fail)=mode==6;
+            at<int>(image,a.game_mode.rva)=mode;
+            at<std::uint8_t>(world_address,build.world.no_fail)=mode==6;
             const bool allowed=mode==0 || mode==6;
             check(training::supports_training_world(image,world_address)==allowed,"native mode matrix permits only Normal and Premium Time");
             check((training::training_world_access(image,world_address)==training::TrainingAccess::Allowed)==allowed,
                   "native mode warning eligibility must match the backend gate");
         }
-        at<int>(image,training::native::addresses().game_mode)=6;
-        at<std::uint8_t>(world_address,training::native::world_layout().no_fail)=1;
-        for (const auto offset:{training::native::world_layout().demo,training::native::world_layout().special,training::native::world_layout().battle}) {
+        at<int>(image,a.game_mode.rva)=6;
+        at<std::uint8_t>(world_address,build.world.no_fail)=1;
+        for (const auto offset:{build.world.demo,build.world.special,build.world.battle}) {
             at<std::uint8_t>(world_address,offset)=1;
             check(!training::supports_training_world(image,world_address),"Premium Time must still reject demo/tutorial/matching worlds");
-            if(offset==training::native::world_layout().demo)
+            if(offset==build.world.demo)
                 check(training::training_world_access(image,world_address)==training::TrainingAccess::Demo,"DEMO ATTRACTION worlds must be rejected before track binding");
             at<std::uint8_t>(world_address,offset)=0;
         }
@@ -204,59 +206,57 @@ int wmain(int argc,wchar_t** argv) {
         check(!training::supports_training_world(image,world_address),"Premium Time matchmaking remains unsupported");
         at<Ptr>(image,rva(0x1261bd0))=previous_matching;
         check(training::prepare_training_finish(image,world_address),"Premium Time quiet finish preparation");
-        check(at<std::uint8_t>(world_address,training::native::world_layout().forced_end)==1,"Finish must bypass Premium Time native auto-retry");
-        at<std::uint8_t>(world_address,training::native::world_layout().forced_end)=0;
-        at<int>(image,training::native::addresses().game_mode)=3;
+        check(at<std::uint8_t>(world_address,build.world.forced_end)==1,"Finish must bypass Premium Time native auto-retry");
+        at<std::uint8_t>(world_address,build.world.forced_end)=0;
+        at<int>(image,a.game_mode.rva)=3;
         check(training::prepare_training_finish(image,world_address),"Normal quiet finish preparation");
-        check(at<std::uint8_t>(world_address,training::native::world_layout().forced_end)==1,"Normal Finish must force native exit even while a completion announcement is pending");
+        check(at<std::uint8_t>(world_address,build.world.forced_end)==1,"Normal Finish must force native exit even while a completion announcement is pending");
         // Execute the real World Update + final cleanup state in each mode.
         // Clock boundaries are already substituted above; no presentation state,
         // native audio API, HUD resources or game DllMain is invoked.
         {
-            const auto& a=training::native::addresses();
-            const training::native::Anchor* exit_anchor{};
-            for(const auto& family:training::native::families()) if(family.name==training::native::resolution().family)
-                for(const auto& anchor:family.anchors) if(anchor.symbol==training::native::Symbol::quiet_exit_state) exit_anchor=&anchor;
-            check(exit_anchor!=nullptr,"quiet exit must have a full ABI guard");
-            const auto reference=exit_anchor->references.front();
-            const Ptr global=image+a.quiet_exit_state+reference.next+at<std::int32_t>(image+a.quiet_exit_state,reference.operand);
+            // All reviewed fixtures load the descriptor via mov rax,[rip+disp32].
+            check(at<unsigned char>(image+a.quiet_exit_state.rva,60)==0x48 &&
+                  at<unsigned char>(image+a.quiet_exit_state.rva,61)==0x8b &&
+                  at<unsigned char>(image+a.quiet_exit_state.rva,62)==0x05,"quiet exit descriptor load");
+            const Ptr global=image+a.quiet_exit_state.rva+67+at<std::int32_t>(image+a.quiet_exit_state.rva,63);
             const Ptr previous=at<Ptr>(global,0);
             alignas(8) std::array<std::byte,4096> descriptor{};
             at<Ptr>(global,0)=reinterpret_cast<Ptr>(descriptor.data());
             try {
                 std::array<Ptr,32> matching_table{};
-                const auto matching_slot=at<unsigned char>(image+a.quiet_exit_state,179);
+                const auto matching_slot=at<unsigned char>(image+a.quiet_exit_state.rva,179);
                 check(matching_slot%sizeof(Ptr)==0 && matching_slot/sizeof(Ptr)<matching_table.size(),
                       "reviewed native matching notification virtual slot");
                 matching_table[matching_slot/sizeof(Ptr)]=reinterpret_cast<Ptr>(matching_finish);
                 Ptr matching_object=reinterpret_cast<Ptr>(matching_table.data());
-                const auto matching_offset=at<unsigned>(image+a.quiet_exit_state,164);
+                const auto matching_offset=at<unsigned>(image+a.quiet_exit_state.rva,164);
                 check(matching_offset<1024,"reviewed native matching member offset");
                 using WorldUpdate=char(__fastcall*)(Ptr);
-                const auto update=reinterpret_cast<WorldUpdate>(image+a.world_update);
+                const auto update=reinterpret_cast<WorldUpdate>(image+a.world_update.rva);
                 for(int mode:{0,1,3,6}) {
-                    at<int>(image,a.game_mode)=mode;
+                    at<int>(image,a.game_mode.rva)=mode;
                     alignas(8) std::array<std::byte,2048> quiet_world{};
                     const Ptr q=reinterpret_cast<Ptr>(quiet_world.data());
-                    at<Ptr>(q,0)=image+a.world_vtable; at<Ptr>(q,16)=q;
-                    at<Ptr>(q,24)=image+a.play_state; at<unsigned char>(q,108)=1;
+                    at<Ptr>(q,0)=image+a.world_vtable.rva; at<Ptr>(q,16)=q;
+                    at<Ptr>(q,24)=image+a.play_state.rva; at<unsigned char>(q,108)=1;
                     at<Ptr>(q,matching_offset)=reinterpret_cast<Ptr>(&matching_object);
                     native_matching_finishes=0;
                     check(training::prepare_training_finish(image,q),"quiet finish must queue native cleanup");
-                    for(int frame=0;frame<5 && !at<unsigned char>(q,training::native::world_layout().forced_end-1);++frame) {
+                    for(int frame=0;frame<5 && !at<unsigned char>(q,build.world.forced_end-1);++frame) {
                         clock_value+=16'666'667;
                         update(q);
-                        check(at<Ptr>(q,24)==image+a.quiet_exit_state,"Finish must never enter play/end presentation during teardown");
+                        check(at<Ptr>(q,24)==image+a.quiet_exit_state.rva,"Finish must never enter play/end presentation during teardown");
                     }
-                    check(at<unsigned char>(q,training::native::world_layout().forced_end-1)==1 && native_matching_finishes==1,
+                    check(at<unsigned char>(q,build.world.forced_end-1)==1 && native_matching_finishes==1,
                           "quiet finish must complete native matching teardown and signal the scene to close");
-                    check(!at<unsigned char>(q,training::native::world_layout().demo) && !at<unsigned char>(q,training::native::world_layout().special),
+                    check(!at<unsigned char>(q,build.world.demo) && !at<unsigned char>(q,build.world.special),
                           "quiet finish must not impersonate a demo or alter native mode flags");
                 }
             } catch(...) { at<Ptr>(global,0)=previous; throw; }
             at<Ptr>(global,0)=previous;
         }
-        at<int>(image,training::native::addresses().game_mode)=6;
+        at<int>(image,a.game_mode.rva)=6;
         at<unsigned>(image,rva(0x1277e80))=1;
         const Ptr premium=image+rva(0x1277e88);
         std::memset(reinterpret_cast<void*>(premium),0,40);
@@ -283,7 +283,7 @@ int wmain(int argc,wchar_t** argv) {
         check(!can_continue(),"uninitialized/empty Premium Time budget must not become normal stages");
         save(1); check(converted==std::vector<unsigned>{5678} && tracks==1,"Premium Time batch save must still exclude practice");
         save(0); check(converted.empty() && tracks==0,"Premium Time last-track save must exclude practice");
-        at<int>(image,training::native::addresses().game_mode)=3;
+        at<int>(image,a.game_mode.rva)=3;
         using Reset=void(__fastcall*)(Ptr);
         reinterpret_cast<Reset>(image+rva(0x341ed0))(reinterpret_cast<Ptr>(&data));
         check(data.count==0 && data.end==data.begin,"native new-credit reset");
@@ -292,7 +292,7 @@ int wmain(int argc,wchar_t** argv) {
         for (unsigned i=0;i<4;++i) {
             training::PracticeStageRecord record(i,3000+i,1,options);
             check(training::append_practice_stage(image,reinterpret_cast<Ptr>(&data),record),"timed-mode stage append");
-            const auto limit=training::native::result_layout().fixed_timed_limit?training::native::result_layout().fixed_timed_limit:4u;
+            const auto limit=build.result.fixed_timed_limit?build.result.fixed_timed_limit:4u;
             check(can_continue()==(i+1<limit),"timed mode must use its own native stage budget");
         }
         reinterpret_cast<Reset>(image+rva(0x341ed0))(reinterpret_cast<Ptr>(&data));

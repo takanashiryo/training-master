@@ -57,7 +57,7 @@ bool exception_restores(Ptr world) {
 int main() {
     try {
         alignas(8) std::array<unsigned char,0x400> world{},context{};
-        autoplay_discovery::Layout layout;
+        autoplay::Layout layout;
         layout.context=0x1d8; layout.flags=0x68;
         layout.world_vtable=0x12345678; layout.context_vtable=0x456789ab;
         auto put=[](auto& bytes,std::size_t at,Ptr value) { std::memcpy(bytes.data()+at,&value,sizeof(value)); };
@@ -81,7 +81,6 @@ int main() {
         check(cases==44 && stats.updates==44 && stats.overrides==22 && !stats.faults,"update diagnostics");
         for (unsigned id=1;id<=10;++id) check(stats.judgments[id]==4,"native judgment counts");
         check(stats.last_error>.0079f && stats.last_error<.0081f,"timing delta must be observed without rewriting");
-        layout.note_gate=reinterpret_cast<Ptr>(native_gate); autoplay::configure(layout);
         for(auto mode:{AutoplayMode::Buttons,AutoplayMode::Knobs}) for(bool enabled:{false,true}) for(unsigned before:{0u,1u}) {
             requested_mode=mode; automatic_request=enabled; native_before=static_cast<unsigned char>(before); value=native_before;
             autoplay::update(address,enabled,mixed_update,mode);

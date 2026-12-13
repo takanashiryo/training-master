@@ -43,7 +43,7 @@ bool __fastcall invoke(Manager* self,unsigned process,int action,Ptr argument) {
             using Decide=unsigned(__fastcall*)(Ptr,int,Ptr);
             // The decision invoked by CAppMainFlow::OnProcess, not a test copy
             // of its state table. OnProcess stores this result as current state.
-            const auto target=reinterpret_cast<Decide>(self->image+training::native::addresses().flow_decision)(
+            const auto target=reinterpret_cast<Decide>(self->image+training::native::profile().points.flow_decision.rva)(
                 reinterpret_cast<Ptr>(self->flow.data()),self->current(),event.request.argument);
             self->current()=static_cast<int>(target);
             self->entered=target;
@@ -62,7 +62,7 @@ int wmain(int argc,wchar_t** argv) {
         std::string reason;
         const bool compatible=training::native::validate(module,reason); check(compatible,reason.c_str());
         const Ptr image=reinterpret_cast<Ptr>(module);
-        const auto next=reinterpret_cast<training::NativeNext>(image+training::native::addresses().request_next);
+        const auto next=reinterpret_cast<training::NativeNext>(image+training::native::profile().points.request_next.rva);
         const std::array<Ptr,1> info_vtable{reinterpret_cast<Ptr>(get_id)};
         const std::array<Ptr,1> manager_vtable{reinterpret_cast<Ptr>(invoke)};
         std::array<Ptr,18> vtable{};

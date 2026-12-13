@@ -91,6 +91,7 @@ int main(int argc,char** argv) {
                 std::filesystem::remove(fixture.ini);
             }
             launch(fixture.executable,scenario.command);
+            check(std::filesystem::exists(fixture.ini)==(scenario.ini!=nullptr),"startup changed INI presence");
             std::ifstream input(fixture.log);
             check(input.is_open(),"logger fixture did not create the log file");
             const std::string contents{std::istreambuf_iterator<char>(input),{}};

@@ -148,12 +148,12 @@ void native_transport_policy() {
 void native_motion(HMODULE module) {
     std::string reason;
     if(!training::native::validate(module,reason)) throw std::runtime_error(reason);
-    const auto& native=training::native::addresses();
+    const auto& native=training::native::profile().points;
     const auto base=reinterpret_cast<std::uintptr_t>(module);
-    check(native.lane_display_update && native.draw_frame_period,"native DrawTimer update and period must be resolved");
+    check(native.lane_display_update.rva && native.draw_frame_period.rva,"native DrawTimer update and period must be resolved");
     // The isolated mapping skips game startup, so supply the runtime period.
-    at<std::int64_t>(base,native.draw_frame_period)=frame_ns;
-    const auto original=reinterpret_cast<Update>(base+native.lane_display_update);
+    at<std::int64_t>(base,native.draw_frame_period.rva)=frame_ns;
+    const auto original=reinterpret_cast<Update>(base+native.lane_display_update.rva);
     continuous_motion(original);
     tempo_stop(original);
     rate_drop(original);

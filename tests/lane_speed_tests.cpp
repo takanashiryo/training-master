@@ -1,5 +1,6 @@
 #include "game/lane_speed.hpp"
 #include "native/profile.hpp"
+#include "native/scan/profile_scan.hpp"
 #include <MinHook.h>
 #include <windows.h>
 #include <array>
@@ -99,7 +100,7 @@ struct Fixture {
     Ptr w=ptr(world),d=ptr(draw),p=ptr(params);
     explicit Fixture(Layout l):layout(l) {
         active=this; controller.configure(layout);
-        at<Ptr>(w,0)=l.world_vtable; at<Ptr>(w,168)=ptr(context); at<Ptr>(w,200)=ptr(player);
+        at<Ptr>(w,0)=l.world_vtable; at<Ptr>(w,l.context_offset)=ptr(context); at<Ptr>(w,200)=ptr(player);
         at<Ptr>(w,248)=d; at<Ptr>(w,152)=ptr(chart); at<Ptr>(w,layout.world.input)=ptr(world[1600]); at<Ptr>(w,layout.world.converter)=ptr(world[1616]);
         at<Ptr>(ptr(context),0)=l.context_vtable; at<Ptr>(ptr(context),8)=p;
         at<Ptr>(ptr(player),0)=l.player_vtable; at<Ptr>(ptr(player),24)=ptr(objects);
@@ -206,7 +207,7 @@ void run(Layout layout,Ptr range_method=0,Ptr button_method=0) {
     Fixture broken(layout); broken.fail_build=true;
     check(!broken.controller.set_locked(broken.w,true) && !broken.loads && !broken.destroys,"failed construction must not load or destroy an absent result");
     broken.controller.release(broken.w);
-    at<Ptr>(broken.w,168)=1; check(!broken.controller.available(broken.w),"invalid native context must fail safely");
+    at<Ptr>(broken.w,layout.context_offset)=1; check(!broken.controller.available(broken.w),"invalid native context must fail safely");
 }
 void configured_speed_regression(Layout layout) {
     // Native segments include a speedup, stop, and a slow scroll section.
@@ -344,22 +345,21 @@ int wmain(int argc,wchar_t** argv) {
             module=LoadLibraryExW(argv[1],nullptr,DONT_RESOLVE_DLL_REFERENCES);
             check(module!=nullptr,"native mapping failed"); std::string reason;
             const bool valid=training::native::validate(module,reason); check(valid,reason.c_str());
-            const Ptr base=reinterpret_cast<Ptr>(module); const auto& a=training::native::addresses();
+            const Ptr base=reinterpret_cast<Ptr>(module); const auto& a=training::native::profile().points;
             native_player_primary=constructor_primary(module);
             std::cout<<"Native primary player vtable RVA="<<std::hex<<native_player_primary-base
-                     <<", configured="<<a.fumen_player_vtable<<std::dec<<'\n';
-            calculator_constructor=reinterpret_cast<Construct>(base+a.lane_timing_constructor);
-            const auto knob=training::native::resolution().knob_draw;
-            check(knob.note_vtable && knob.render,"native TumamiNote renderer must match the reviewed draw ABI");
-            knob_draw=reinterpret_cast<KnobDraw>(base+knob.render);
-            layout={base+a.world_vtable,base+a.game_context_vtable,base+a.fumen_player_vtable,base+a.draw_timer_vtable,
-                base+a.fumen_data_vtable,base+a.lane_range_vtable,build,load,destroy,training::native::world_layout(),base+knob.note_vtable};
-            range_method=at<Ptr>(base+a.lane_range_vtable,8); button_method=at<Ptr>(base+a.lane_button_vtable,40);
+                     <<", configured="<<a.fumen_player_vtable.rva<<std::dec<<'\n';
+            calculator_constructor=reinterpret_cast<Construct>(base+a.lane_timing_constructor.rva);
+            check(a.knob_note_vtable.rva && a.knob_render.rva,"native TumamiNote renderer must match the reviewed draw ABI");
+            knob_draw=reinterpret_cast<KnobDraw>(base+a.knob_render.rva);
+            layout={base+a.world_vtable.rva,base+a.game_context_vtable.rva,base+a.fumen_player_vtable.rva,base+a.draw_timer_vtable.rva,
+                base+a.fumen_data_vtable.rva,base+a.lane_range_vtable.rva,build,load,destroy,training::native::profile().world,base+a.knob_note_vtable.rva,a.context};
+            range_method=at<Ptr>(base+a.lane_range_vtable.rva,8); button_method=at<Ptr>(base+a.lane_button_vtable.rva,40);
             Ptr append{};
             for(const auto& anchor:training::native::families().front().anchors)
                 if(anchor.symbol==training::native::Symbol::lane_timing_constructor)
                     for(const auto& ref:anchor.references) if(ref.access==training::native::Access::Code)
-                        append=base+a.lane_timing_constructor+ref.next+at<std::int32_t>(base+a.lane_timing_constructor,ref.operand);
+                        append=base+a.lane_timing_constructor.rva+ref.next+at<std::int32_t>(base+a.lane_timing_constructor.rva,ref.operand);
             check(append && MH_Initialize()==MH_OK,"native allocation boundary discovery"); void* unused{};
             check(MH_CreateHook(reinterpret_cast<void*>(append),reinterpret_cast<void*>(append_point),&unused)==MH_OK &&
                   MH_EnableHook(reinterpret_cast<void*>(append))==MH_OK,"native allocation substitute hook");

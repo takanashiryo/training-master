@@ -29,10 +29,7 @@ DWORD WINAPI start(void* module) {
     const bool ok=training::install_game_hooks(game,reason);
     training::set_overlay_failed(!ok);
     if (ok) training::log(LogLevel::Info,reason);
-    else {
-        training::log(LogLevel::Error,"Game hooks failed to initialize. Launch with --debug for details.");
-        training::log(LogLevel::Debug,reason);
-    }
+    else training::log(LogLevel::Error,"Game hooks failed to initialize. "+reason);
     return ok?0:4;
 }
 }

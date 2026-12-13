@@ -1,4 +1,4 @@
-#include "game/autoplay_resolver.hpp"
+#include "native/scan/autoplay_resolver.hpp"
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -8,7 +8,7 @@
 #include <string_view>
 
 namespace {
-#include "game/judgment_patterns.inc"
+#include "native/scan/judgment_patterns.inc"
 struct Fixture {
     unsigned char* data = static_cast<unsigned char*>(VirtualAlloc(nullptr,0x10000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
     std::uint32_t metadata = 0xA000, update, load, judge, clock, world_table{}, referee_table{};
@@ -127,7 +127,7 @@ struct Fixture {
         const auto checker=update+0xc00,encoder=update+0xe00;
         bytes(checker,{0x53,0x48,0x83,0xec,0x40});
         unsigned i=0;
-        for(unsigned char offset:{0x68,0x7c,0x80}) {
+        for(const auto offset:std::initializer_list<unsigned char>{0x68,0x7c,0x80}) {
             const auto at=checker+32+32*i++;
             bytes(at,{0x48,0x8b,0x0d,0,0,0,0,0x83,0xb9,offset,0x81,0,0,0});
             put<std::int32_t>(at+3,static_cast<std::int32_t>(0xe800-at-7));
@@ -178,7 +178,9 @@ int main(int argc,char** argv) {
     { Fixture f(true); auto r=f.resolve(); check("moved RVAs, relocated mapping and changed object fields",
         exact(f,r)&&r.layout.time_base==0x30&&r.layout.time_offset==0x34&&r.layout.time_enabled==0x38); }
     { Fixture f; f.data[f.update]=0xE9; check("existing update detour rejected",!f.resolve()); }
-    { Fixture f; f.data[f.judge]=0xE9; check("existing judge detour rejected",!f.resolve()); }
+    { Fixture f; f.input(); f.data[f.judge]=0xE9; const auto draft=f.resolve();
+      check("changed judge rejected while retaining other draft fields",
+          !draft && !draft.layout.judge && draft.layout.input_device_slot && draft.layout.update); }
     { Fixture f; f.bytes(f.judge,{0x50,0x48,0xB8,1,2,3,4,5,6,7,8,0x50,0xC3});
       check("push/return trampoline rejected",!f.resolve()); }
     { Fixture f; f.data[f.judge+8]=7; check("changed judge result ABI rejected",!f.resolve()); }

@@ -88,7 +88,7 @@ void post_event_policy() {
 }
 void native_shake_regression(Ptr image) {
     using namespace training::post_effect;
-    const Ptr fn=image+training::native::addresses().posteffect_shake;
+    const Ptr fn=image+training::native::profile().points.posteffect_shake.rva;
     const Ptr rand_object=fn+45+at<std::int32_t>(fn,41);
     const Ptr rand_value=fn+53+at<std::int32_t>(fn,49);
     check(MH_Initialize()==MH_OK,"MinHook native shake test initialization");
@@ -397,7 +397,7 @@ void __fastcall native_nemsys_set_matrix(int,const NativeMatrix2d*) {}
 // Execute the actual view update: all nine frame/button/VOL clips receive
 // their opacity from the shared input. Graphics calls are isolated stubs.
 void native_nemsys_visibility(Ptr image) {
-    if(training::native::addresses().camera_update!=0x43cac0) return;
+    if(training::native::profile().points.camera_update.rva!=0x43cac0) return;
     NativeIatPatch rotation(image+0x884ab8,reinterpret_cast<Ptr>(native_nemsys_rotation));
     NativeIatPatch translation(image+0x884ac0,reinterpret_cast<Ptr>(native_nemsys_translation));
     NativeIatPatch multiply(image+0x884ac8,reinterpret_cast<Ptr>(native_nemsys_multiply));
@@ -446,7 +446,7 @@ void native_nemsys_visibility(Ptr image) {
 void native_cursor_indicator(Layout layout,Ptr image) {
     // This fixture is tied to the IDA-audited 1013 callback; other versions
     // still run the portable layer tests and native camera-matrix regression.
-    if(training::native::addresses().camera_update!=0x43cac0) return;
+    if(training::native::profile().points.camera_update.rva!=0x43cac0) return;
     NativeIatPatch valid(image+0x884a20,reinterpret_cast<Ptr>(native_cursor_is_valid));
     NativeIatPatch frame(image+0x884a28,reinterpret_cast<Ptr>(native_cursor_set_frame));
     NativeIatPatch find(image+0x884aa8,reinterpret_cast<Ptr>(native_cursor_find));
@@ -545,7 +545,7 @@ void native_cursor_indicator(Layout layout,Ptr image) {
 // The effect is created by the secondary event interface but is animated by
 // the primary interface, which must use the same frozen camera inputs.
 void native_knob_bomb_lifetime(Layout layout,Ptr image) {
-    if(training::native::addresses().camera_update!=0x43cac0) return;
+    if(training::native::profile().points.camera_update.rva!=0x43cac0) return;
     NativeIatPatch property(image+0x884a98,reinterpret_cast<Ptr>(native_movie_property));
     Fixture f(layout);
     for(unsigned i=0;i<4;++i) at<float>(f.e,204+i*20)=1.f;
@@ -627,10 +627,10 @@ int wmain(int argc,wchar_t** argv) {
             check(module!=nullptr,"native module mapping failed");
             std::string reason; const bool compatible=training::native::validate(module,reason); check(compatible,reason.c_str());
             const Ptr base=reinterpret_cast<Ptr>(module);
-            const auto& a=training::native::addresses();
-            layout={base+a.world_vtable,base+a.renderer_vtable,base+a.camera_engine_vtable,
-                base+a.camera_world_vtable,base+a.camera_space_vtable,
-                reinterpret_cast<Rebuild>(base+a.camera_rebuild_space),reinterpret_cast<SetView>(base+a.camera_set_view),training::native::world_layout(),training::native::resolution().camera};
+            const auto& a=training::native::profile().points;
+            layout={base+a.world_vtable.rva,base+a.renderer_vtable.rva,base+a.camera_engine_vtable.rva,
+                base+a.camera_world_vtable.rva,base+a.camera_space_vtable.rva,
+                reinterpret_cast<Rebuild>(base+a.camera_rebuild_space.rva),reinterpret_cast<SetView>(base+a.camera_set_view.rva),training::native::profile().world,training::native::profile().camera};
         }
         canonical_pose_regression(layout);
         run(layout);

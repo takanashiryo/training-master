@@ -33,7 +33,7 @@ int wmain(int argc,wchar_t** argv) {
             module=LoadLibraryExW(argv[1],nullptr,DONT_RESOLVE_DLL_REFERENCES);
             check(module!=nullptr,"native mapping failed"); std::string diagnostic;
             check(native::validate(module,diagnostic),diagnostic.c_str());
-            const Ptr base=reinterpret_cast<Ptr>(module),table=base+native::addresses().fumen_data_vtable;
+            const Ptr base=reinterpret_cast<Ptr>(module),table=base+native::profile().points.fumen_data_vtable.rva;
             using Getter=Ptr(__fastcall*)(Ptr);
             std::array<std::byte,160> object{};
             for(unsigned slot=4;slot<=6;++slot) {

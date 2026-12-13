@@ -126,7 +126,6 @@ inline constexpr Translation catalog[]{
     TM_TEXT("Cannot inspect trainingmaster.ini","无法检查 trainingmaster.ini"),
     TM_TEXT("Cannot read trainingmaster.ini","无法读取 trainingmaster.ini"),
     TM_TEXT("Cannot finish reading trainingmaster.ini","无法完成读取 trainingmaster.ini"),
-    TM_TEXT("Configuration path is not initialized","配置路径尚未初始化"),
     TM_TEXT("Cannot write trainingmaster.ini","无法写入 trainingmaster.ini"),
     TM_TEXT("Cannot locate trainingmaster.ini","无法定位 trainingmaster.ini"),
     TM_TEXT("Buffers must be non-negative, opacity must be 0-1, column count must be 1-12 measures; choose a valid keyboard key","缓冲须为非负数，不透明度须为 0–1，每列须为 1–12 小节，并选择有效的键盘按键"),

@@ -9,7 +9,7 @@ English is the standard language for development. Use English for code identifie
 ## Build and Verification
 
 - Keep all build outputs, test working directories, and packages under the repository's `build/` directory. Reuse the same directory for repeated builds. To try another generator, specify a fixed subdirectory such as `-B build/ninja`.
-- On Windows, run `.\build.bat`. The default Visual Studio Release build produces `build/native/Release/trainingmaster.dll`. Run `ctest --preset release` to test it.
+- On Windows, run `.\build.bat`. The default Visual Studio Release build produces `build/native/Release/trainingmaster.dll`. Build the test programs with `cmake --build build/native --config Release --target training_checks` before running `ctest --preset release`. See `src/native/README.md` for the offline profile tools.
 - To cross-compile with LLVM MinGW and Ninja, run `bash build.sh` on Linux or macOS. These builds use `build/linux-cross/` and `build/macos-cross/`, respectively. On Windows, set `BUILD_TOOLCHAIN=llvm-mingw` and run `.\build.bat` to build into `build/llvm-mingw/`.
 - When changing build paths, update `cmake/build.cmake`, `CMakePresets.json`, CI, and both README files together. Run `cmake -P tests/build_script_tests.cmake` to verify path selection, argument forwarding, and cache reuse.
 - Inspect the relevant subdirectory before cleaning an old build. Archive historical DLLs, runtime configurations, and verification artifacts that need to be kept in `build/archive/`. Preserve local toolchains still in use.

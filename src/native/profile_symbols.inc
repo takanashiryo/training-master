@@ -1,4 +1,4 @@
-// Runtime RVAs resolved from signatures. No build addresses belong here.
+// Shared symbol inventory for fixed build tables and the offline scanner.
 TM_SYMBOL(world_update, Code)
 TM_SYMBOL(world_destroy, Code)
 TM_SYMBOL(collect_result, Code)

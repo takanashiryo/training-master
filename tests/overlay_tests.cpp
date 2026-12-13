@@ -4,6 +4,7 @@
 #include "training_version.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -110,6 +111,7 @@ int main() {
     const auto config=std::filesystem::temp_directory_path()/(L"training-overlay-"+std::to_wstring(GetCurrentProcessId())+L".ini");
     try {
         std::string config_error;
+        std::ofstream(config).close();
         check(training::preferences().load(config,config_error),"overlay preference fixture must initialize");
         auto& io=ImGui::GetIO(); io.IniFilename=nullptr; io.DisplaySize={1360,900}; io.DeltaTime=1.f/60;
         unsigned char* pixels{}; int width{},height{};

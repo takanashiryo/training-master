@@ -9,6 +9,8 @@ struct Layout {
     std::uintptr_t update{}, draw{}, judge{};
     std::uintptr_t note_gate{};
     std::uintptr_t judgment_event{}, judgment_gauge{}, judgment_color_option{};
+    std::uintptr_t judgment_gauge_vtable{};
+    std::uint32_t judgment_gauge_operand{};
     std::uintptr_t nemsys_vtable{}, nemsys_transform{}, nemsys_update{};
     std::uintptr_t button_bomb_vtable{}, button_bomb_update{};
     std::uintptr_t knob_bomb_vtable{}, knob_bomb_event{}, knob_bomb_primary_vtable{}, knob_bomb_update{};
@@ -22,6 +24,6 @@ struct Result {
     const char* error{};
     explicit operator bool() const { return error == nullptr; }
 };
-// Read-only discovery. No file identity, known RVA, or instruction patching is involved.
+// Offline only. On failure, layout may retain independent draft candidates.
 Result resolve(HMODULE module);
 }

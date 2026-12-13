@@ -100,27 +100,27 @@ void native_cases(const wchar_t* path) {
     check(module!=nullptr,"reference game cannot be loaded");
     try {
         std::string reason; check(native::validate(module,reason),reason.c_str());
-        const auto image=reinterpret_cast<std::uintptr_t>(module); const auto& a=native::addresses();
+        const auto image=reinterpret_cast<std::uintptr_t>(module); const auto& a=native::profile().points;
         alignas(8) std::array<std::byte,2048> world{};
         alignas(8) std::array<std::byte,512> player{},objects{};
         const auto w=reinterpret_cast<std::uintptr_t>(world.data()),p=reinterpret_cast<std::uintptr_t>(player.data());
         const auto o=reinterpret_cast<std::uintptr_t>(objects.data());
-        at<std::uintptr_t>(w,0)=image+a.world_vtable; at<std::uintptr_t>(w,200)=p;
-        at<std::uintptr_t>(p,0)=image+a.fumen_player_vtable; at<std::uintptr_t>(p,24)=o;
-        const auto old_mode=at<int>(image,a.game_mode);
-        auto& forced=at<unsigned char>(w,native::world_layout().forced_end);
+        at<std::uintptr_t>(w,0)=image+a.world_vtable.rva; at<std::uintptr_t>(w,200)=p;
+        at<std::uintptr_t>(p,0)=image+a.fumen_player_vtable.rva; at<std::uintptr_t>(p,24)=o;
+        const auto old_mode=at<int>(image,a.game_mode.rva);
+        auto& forced=at<unsigned char>(w,native::profile().world.forced_end);
         for(int mode:{0,1,3,6}) {
-            at<int>(image,a.game_mode)=mode; forced=1;
+            at<int>(image,a.game_mode.rva)=mode; forced=1;
             check(!suppress_native_finish(image,w,false) && forced==1,"ordinary native finish must pass in every mode");
             check(suppress_native_finish(image,w,true) && forced==0,"training must consume native quick finish in every mode");
             check(!suppress_native_finish(image,w,true) && forced==0,"idle filtering must not create finish requests");
             check(prepare_training_finish(image,w),"valid world must accept quiet training finish");
-            check(at<std::uintptr_t>(w,72)==image+a.quiet_exit_state && at<std::uintptr_t>(w,80)==0 &&
+            check(at<std::uintptr_t>(w,72)==image+a.quiet_exit_state.rva && at<std::uintptr_t>(w,80)==0 &&
                   at<int>(w,100)==0 && at<unsigned char>(w,104)==1,
                   "Finish must queue native final cleanup directly, bypassing Track Crash/Complete presentation");
             check(forced==1 && !suppress_native_finish(image,w,false) && forced==1,"authorized Finish must retain its native end flag");
         }
-        at<int>(image,a.game_mode)=old_mode; forced=0;
+        at<int>(image,a.game_mode.rva)=old_mode; forced=0;
         bool complete=true;
         check(native_track_complete(image,w,complete) && !complete,"native getter must report incomplete objects");
         at<unsigned char>(o,372)=1;
@@ -131,7 +131,7 @@ void native_cases(const wchar_t* path) {
         check(native_track_complete(image,w,complete) && !complete,"native chart reset must make replay incomplete again");
         at<std::uintptr_t>(p,0)+=8;
         check(!native_track_complete(image,w,complete) && !complete,"wrong player interface must be rejected");
-        at<std::uintptr_t>(p,0)=image+a.fumen_player_vtable; at<std::uintptr_t>(p,24)=0;
+        at<std::uintptr_t>(p,0)=image+a.fumen_player_vtable.rva; at<std::uintptr_t>(p,24)=0;
         check(!native_track_complete(image,w,complete),"missing object player must be rejected");
         check(!native_track_complete(image,0,complete),"missing world must be rejected");
         check(!suppress_native_finish(image,0,true),"missing world must not be written by exit filtering");

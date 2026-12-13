@@ -1,4 +1,4 @@
-#include "native/profile_scan.hpp"
+#include "native/scan/profile_scan.hpp"
 #include <windows.h>
 #include <array>
 #include <algorithm>
@@ -175,7 +175,7 @@ int main() {
             }
             const auto selector_index=relocated.anchor("track_options");
             Resolution complete; std::string complete_reason;
-            check(resolve_image(relocated.image,relocated.base,complete,complete_reason) && complete.world==family.world,"runtime and family entry points must agree");
+            check(resolve_image(relocated.image,relocated.base,complete,complete_reason) && complete.world==family.world,"offline catalog and family scans must agree");
             if(!family.anchors[selector_index].selectors.empty()) {
                 const auto selector=family.anchors[selector_index].selectors.front();
                 const auto selector_start=relocated.functions[selector_index];

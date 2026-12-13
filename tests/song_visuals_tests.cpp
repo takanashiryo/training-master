@@ -1,5 +1,5 @@
 #include "game/song_visuals.hpp"
-#include "game/autoplay_resolver.hpp"
+#include "native/profile.hpp"
 #include <array>
 #include <cstring>
 #include <iostream>
@@ -118,9 +118,8 @@ void transport_reset_regression() {
     check(!controller.transport(world.ptr(),true,reset_event,2401) && reset_recipients.size()==4,"invalid recipients must prevent reset");
 }
 void native_render_regression(HMODULE module) {
-    const auto discovered=training::autoplay_discovery::resolve(module);
-    check(discovered && discovered.layout.song_visuals,"native presentation render discovery");
-    auto layout=discovered.layout.song_visuals;
+    auto layout=training::native::profile().visuals(reinterpret_cast<Ptr>(module));
+    check(static_cast<bool>(layout),"native presentation render discovery");
     check(layout.can_reset(),"native animation event discovery");
     layout.visible=visible; layout.set_visible=set_visible;
     check(layout.present!=nullptr,"native raw presentation discovery");
@@ -196,9 +195,8 @@ void native_render_regression(HMODULE module) {
     std::cout<<"120 native capture/composition frames, shader bypass and exception restoration passed\n";
 }
 void native_sprite_regression(HMODULE module) {
-    const auto discovered=training::autoplay_discovery::resolve(module);
-    check(discovered && discovered.layout.song_visuals,"native sprite layout discovery");
-    auto layout=discovered.layout.song_visuals;
+    auto layout=training::native::profile().visuals(reinterpret_cast<Ptr>(module));
+    check(static_cast<bool>(layout),"native sprite layout discovery");
     layout.visible=visible; layout.set_visible=set_visible;
     Bytes<512> world;
     Bytes<0x4000> background;
@@ -237,9 +235,8 @@ std::array<unsigned,2> native_view_offsets(Ptr draw) {
     return offsets;
 }
 void native_transport_reset_regression(HMODULE module) {
-    const auto discovered=training::autoplay_discovery::resolve(module);
-    check(discovered && discovered.layout.song_visuals.can_reset(),"native reset discovery");
-    const auto layout=discovered.layout.song_visuals;
+    auto layout=training::native::profile().visuals(reinterpret_cast<Ptr>(module));
+    check(layout.can_reset(),"native reset discovery");
     Bytes<512> world;
     Bytes<736> background;
     Bytes<96> post;
@@ -256,7 +253,7 @@ void native_transport_reset_regression(HMODULE module) {
     Ptr processors[]{1,0};
     post.put(64,reinterpret_cast<Ptr>(processors)); post.put(72,reinterpret_cast<Ptr>(processors)+16);
     post.put(80,reinterpret_cast<Ptr>(processors)+16);
-    const auto offsets=native_view_offsets(discovered.layout.draw);
+    const auto offsets=native_view_offsets(reinterpret_cast<Ptr>(module)+training::native::profile().points.draw.rva);
     check(layout.world_view_lists==offsets,"resolved view lists must match the native GameWorld::Draw fields");
     const auto [first,second]=offsets;
     // On older builds, this slot does not hold either vector.
@@ -279,9 +276,8 @@ void native_transport_reset_regression(HMODULE module) {
              <<", retires post processors and preserves background stages\n";
 }
 void native_live2d_regression(HMODULE module) {
-    const auto discovered=training::autoplay_discovery::resolve(module);
-    check(discovered && discovered.layout.song_visuals,"native song presentation discovery");
-    auto layout=discovered.layout.song_visuals;
+    auto layout=training::native::profile().visuals(reinterpret_cast<Ptr>(module));
+    check(static_cast<bool>(layout),"native song presentation discovery");
     layout.visible=visible; layout.set_visible=set_visible;
     const auto image=reinterpret_cast<Ptr>(module);
     // Use the resolved interface so the fixture follows each audited version.
@@ -335,6 +331,8 @@ int wmain(int argc,wchar_t** argv) {
             const auto module=LoadLibraryExW(argv[1],nullptr,DONT_RESOLVE_DLL_REFERENCES);
             check(module!=nullptr,"native module mapping failed");
             try {
+                std::string reason;
+                if(!training::native::validate(module,reason)) throw std::runtime_error(reason);
                 if(!transport_only) { native_render_regression(module); native_sprite_regression(module); }
                 native_transport_reset_regression(module);
                 if(!transport_only) native_live2d_regression(module);

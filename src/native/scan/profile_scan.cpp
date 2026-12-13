@@ -1,11 +1,10 @@
-#include "native/profile_scan.hpp"
+#include "native/scan/profile_scan.hpp"
 #include <windows.h>
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <limits>
 #include <map>
-#include <sstream>
 #include <stdexcept>
 
 namespace training::native {
@@ -22,52 +21,9 @@ constexpr std::string_view names[]={
 #include "native/profile_symbols.inc"
 #undef TM_SYMBOL
 };
-#include "native/profile_catalog.inc"
-#include "native/knob_draw_patterns.inc"
+#include "native/scan/catalog.inc"
+#include "native/scan/knob_draw_patterns.inc"
 
-template<class T> T read(std::span<const std::byte> image,std::size_t offset) {
-    if (offset>image.size() || sizeof(T)>image.size()-offset) throw std::runtime_error("Truncated PE/reference");
-    T value; std::memcpy(&value,image.data()+offset,sizeof(value)); return value;
-}
-struct Section { std::size_t start,size; DWORD flags; };
-struct Image {
-    std::span<const std::byte> bytes;
-    std::uintptr_t base;
-    std::vector<Section> sections;
-    explicit Image(std::span<const std::byte> data,std::uintptr_t address):bytes(data),base(address) {
-        const auto dos=read<IMAGE_DOS_HEADER>(bytes,0);
-        if (dos.e_magic!=IMAGE_DOS_SIGNATURE || dos.e_lfanew<0) throw std::runtime_error("Invalid DOS header");
-        const auto offset=static_cast<std::size_t>(dos.e_lfanew);
-        const auto nt=read<IMAGE_NT_HEADERS64>(bytes,offset);
-        if (nt.Signature!=IMAGE_NT_SIGNATURE || nt.FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
-            nt.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
-            nt.FileHeader.SizeOfOptionalHeader<sizeof(IMAGE_OPTIONAL_HEADER64) ||
-            !nt.FileHeader.NumberOfSections || nt.FileHeader.NumberOfSections>96 ||
-            nt.OptionalHeader.SizeOfImage>bytes.size() || nt.OptionalHeader.SizeOfImage<sizeof(nt) ||
-            bytes.size()>std::numeric_limits<std::uintptr_t>::max()-base)
-            throw std::runtime_error("Unsupported or truncated x64 PE layout");
-        bytes=bytes.first(nt.OptionalHeader.SizeOfImage);
-        const auto table=offset+sizeof(DWORD)+sizeof(IMAGE_FILE_HEADER)+nt.FileHeader.SizeOfOptionalHeader;
-        for (unsigned i=0;i<nt.FileHeader.NumberOfSections;++i) {
-            const auto section=read<IMAGE_SECTION_HEADER>(bytes,table+i*sizeof(IMAGE_SECTION_HEADER));
-            const auto start=section.VirtualAddress,size=section.Misc.VirtualSize;
-            if (!size || start>bytes.size() || size>bytes.size()-start) throw std::runtime_error("Invalid section bounds");
-            for (const auto& other:sections)
-                if (start<other.start+other.size && other.start<static_cast<std::size_t>(start)+size)
-                    throw std::runtime_error("Overlapping PE sections");
-            sections.push_back({start,size,section.Characteristics});
-        }
-    }
-    bool has(std::size_t rva,std::size_t size,Access access) const {
-        if (access==Access::ImageBase) return rva==0;
-        for (const auto& s:sections) if (rva>=s.start && size<=s.size && rva-s.start<=s.size-size) {
-            if (!(s.flags&IMAGE_SCN_MEM_READ)) return false;
-            const bool exec=(s.flags&IMAGE_SCN_MEM_EXECUTE)!=0,write=(s.flags&IMAGE_SCN_MEM_WRITE)!=0;
-            return access==Access::Code?exec&&!write:access==Access::Writable?write&&!exec:!exec&&!write;
-        }
-        return false;
-    }
-};
 struct Pattern {
     struct Variant {
         std::size_t offset;
@@ -289,11 +245,13 @@ std::vector<std::size_t> locate(const Image& image,const Anchor& anchor,const Pa
     if (found.empty()) throw std::runtime_error(std::string(anchor.name)+": function/ABI signature not found (layout changed or entry patched)");
     return found;
 }
-std::span<const Family> internal_families() { return catalog; }
 CameraDefaults camera_defaults(const Image& image,const Family& family,
                               const std::vector<std::vector<std::size_t>>& candidates) {
     auto index=[&](std::string_view name) {
-        for(std::size_t i=0;i<family.anchors.size();++i) if(family.anchors[i].name==name) return i;
+        for(std::size_t i=0;i<family.anchors.size();++i) if(family.anchors[i].name==name) {
+            if(candidates[i].size()!=1) throw std::runtime_error("Camera defaults: unresolved constructor");
+            return i;
+        }
         throw std::runtime_error("Camera defaults: verified constructor missing");
     };
     CameraDefaults result;
@@ -427,6 +385,7 @@ bool resolve_family(const Image& image,const RttiBindings& bindings,
         resolved.knob_draw=bindings.knob_draw;
         resolved.camera=camera_defaults(image,family,candidates);
         resolved.result=family.result; resolved.chart_gauge_gain=family.chart_gauge_gain; resolved.interface_methods=bindings.count;
+        resolved.direct_stage_data=family.direct_stage_data;
         for (std::size_t i=0;i<patterns.size();++i) for (const auto& variant:patterns[i].variants) {
             const auto begin=image.bytes.begin()+candidates[i].front()+variant.offset;
             if (std::equal(variant.replacement.begin(),variant.replacement.end(),begin))
@@ -438,7 +397,6 @@ bool resolve_family(const Image& image,const RttiBindings& bindings,
             if(maximum!=read<std::uint32_t>(patterns[i].bytes,selector.maximum) || fallback!=read<std::uint32_t>(patterns[i].bytes,selector.fallback))
                 resolved.details.push_back("Compatible content selector: maximum="+std::to_string(maximum)+", fallback="+std::to_string(fallback));
         }
-        std::array<std::uintptr_t,symbol_count> values{};
         std::size_t verified{};
         for (std::size_t i=0;i<symbol_count;++i) {
             const auto rva=symbols[i];
@@ -465,13 +423,10 @@ bool resolve_family(const Image& image,const RttiBindings& bindings,
                         throw std::runtime_error(std::string(names[i])+": invalid vtable slot");
                 }
             }
-            values[i]=rva;
             ++verified;
-            std::ostringstream line; line<<names[i]<<" = 0x"<<std::hex<<rva;
-            resolved.details.push_back(line.str());
         }
         std::size_t index{};
-#define TM_SYMBOL(name, kind) resolved.addresses.name=values[index++];
+#define TM_SYMBOL(name, kind) resolved.addresses.name=symbols[index++];
 #include "native/profile_symbols.inc"
 #undef TM_SYMBOL
         reason=resolved.family+": "+std::to_string(family.anchors.size())+" function/ABI guards and "+
@@ -480,10 +435,7 @@ bool resolve_family(const Image& image,const RttiBindings& bindings,
     } catch (const std::exception& error) { reason=error.what(); return false; }
 }
 }
-std::span<const Family> families() { return internal_families(); }
-std::string_view symbol_name(Symbol symbol) {
-    const auto i=static_cast<std::size_t>(symbol); return i<symbol_count?names[i]:"none";
-}
+std::span<const Family> families() { return catalog; }
 bool resolve_image(std::span<const std::byte> bytes,std::uintptr_t base,const Family& family,Resolution& result,std::string& reason) {
     result={};
     try { const Image image(bytes,base); const auto bindings=bind_interfaces(image); return resolve_family(image,bindings,family,result,reason); }
@@ -504,5 +456,73 @@ bool resolve_image(std::span<const std::byte> bytes,std::uintptr_t base,Resoluti
         if(resolved.family.empty()) throw std::runtime_error("No compatible native ABI. No game hooks installed. "+failures);
         result=std::move(resolved); reason=std::move(success); return true;
     } catch(const std::exception& error) { reason=error.what(); return false; }
+}
+Resolution draft_image(std::span<const std::byte> bytes,std::uintptr_t base) {
+    const Image image(bytes,base);
+    RttiBindings bindings;
+    std::string rtti_error;
+    try { bindings=bind_interfaces(image); }
+    catch(const std::runtime_error& e) { rtti_error=e.what(); }
+    Resolution best;
+    std::size_t best_score{};
+    for(const auto& family:catalog) {
+        Resolution draft;
+        draft.family=family.name;
+        draft.world=family.world;
+        draft.result=family.result;
+        draft.chart_gauge_gain=family.chart_gauge_gain;
+        draft.direct_stage_data=family.direct_stage_data;
+        draft.knob_draw=bindings.knob_draw;
+        if(!rtti_error.empty()) draft.details.push_back(rtti_error);
+        std::array<std::vector<std::size_t>,symbol_count> evidence=bindings.methods;
+        for(std::size_t i=0;i<symbol_count;++i)
+            if(bindings.tables[i]) evidence[i].push_back(bindings.tables[i]);
+        std::vector<std::vector<std::size_t>> hits(family.anchors.size());
+        std::size_t score{};
+        for(std::size_t i=0;i<hits.size();++i) {
+            const auto& anchor=family.anchors[i];
+            try {
+                const Pattern pattern(anchor);
+                const auto seeds=anchor.symbol==Symbol::None?std::span<const std::size_t>{}:
+                    std::span<const std::size_t>(bindings.methods[static_cast<std::size_t>(anchor.symbol)]);
+                hits[i]=locate(image,anchor,pattern,seeds);
+                if(hits[i].size()!=1) {
+                    draft.details.push_back(std::string(anchor.name)+": multiple candidates");
+                    continue;
+                }
+                ++score;
+                const auto at=hits[i].front();
+                if(anchor.symbol!=Symbol::None) evidence[static_cast<std::size_t>(anchor.symbol)].push_back(at);
+                for(const auto& ref:anchor.references) if(ref.target!=Symbol::None) {
+                    const std::int64_t target=ref.kind==ReferenceKind::Relative32?
+                        static_cast<std::int64_t>(at+ref.next)+read<std::int32_t>(image.bytes,at+ref.operand):
+                        read<std::uint32_t>(image.bytes,at+ref.operand);
+                    if(target>0 && image.has(static_cast<std::size_t>(target),1,ref.access))
+                        evidence[static_cast<std::size_t>(ref.target)].push_back(static_cast<std::size_t>(target));
+                }
+            } catch(const std::runtime_error& e) { draft.details.push_back(e.what()); }
+        }
+        if(!best.family.empty() && score<=best_score) continue;
+        try { draft.camera=camera_defaults(image,family,hits); }
+        catch(const std::runtime_error& e) { draft.details.push_back(e.what()); }
+        std::size_t index{};
+        auto candidate=[&]() -> std::uintptr_t {
+            const auto i=index++;
+            auto& values=evidence[i];
+            if(values.empty()) return 0;
+            std::sort(values.begin(),values.end());
+            if(values.front()==values.back()) return values.front();
+            draft.details.push_back(std::string(names[i])+": conflicting RVAs");
+            return 0;
+        };
+#define TM_SYMBOL(name, kind) draft.addresses.name=candidate();
+#include "native/profile_symbols.inc"
+#undef TM_SYMBOL
+        best_score=score;
+        best=std::move(draft);
+    }
+    best.details.insert(best.details.begin(),best.family+": "+std::to_string(best_score)+
+        " unique anchors. Check all inferred layouts and the reference graph.");
+    return best;
 }
 }

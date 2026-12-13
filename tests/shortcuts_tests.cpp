@@ -1,5 +1,5 @@
 #include "game/game_input.hpp"
-#include "game/autoplay_resolver.hpp"
+#include "native/profile.hpp"
 #include <windows.h>
 #include <array>
 #include <cmath>
@@ -68,15 +68,20 @@ void native_input_conflict(const char* path) {
     const auto module=LoadLibraryExA(path,nullptr,DONT_RESOLVE_DLL_REFERENCES);
     check(module!=nullptr,"map native shortcut conflict fixture");
     struct Unload { HMODULE module; ~Unload() { FreeLibrary(module); } } unload{module};
-    const auto resolved=autoplay_discovery::resolve(module);
-    check(resolved && resolved.layout.input_device_slot && resolved.layout.input_check_update && resolved.layout.input_check_vtable,
+    std::string reason;
+    if(!native::validate(module,reason)) throw std::runtime_error(reason);
+    const auto& points=native::profile().points;
+    const auto base=reinterpret_cast<std::uintptr_t>(module);
+    const auto input_device_slot=base+points.input_device_slot.rva;
+    const auto input_check_update=base+points.input_check_update.rva;
+    const auto input_check_vtable=base+points.input_check_vtable.rva;
+    check(points.input_device_slot.rva && points.input_check_update.rva && points.input_check_vtable.rva,
           "native shortcut checker ABI must resolve");
-    const auto& layout=resolved.layout;
     const auto rip=[&](std::initializer_list<unsigned char> prefix,unsigned length) {
-        const auto code=reinterpret_cast<const unsigned char*>(layout.input_check_update);
+        const auto code=reinterpret_cast<const unsigned char*>(input_check_update);
         for(unsigned i=0;i+length<=256;++i) if(!std::memcmp(code+i,prefix.begin(),prefix.size())) {
             std::int32_t displacement{}; std::memcpy(&displacement,code+i+prefix.size(),4);
-            return layout.input_check_update+i+length+displacement;
+            return input_check_update+i+length+displacement;
         }
         throw std::runtime_error("native checker fixture global reference not found");
     };
@@ -84,21 +89,21 @@ void native_input_conflict(const char* path) {
     // executes the real mapped checker without invoking imports or DllMain.
     std::vector<unsigned char> device(0x8200);
     auto set=[&](std::size_t at,unsigned value) { std::memcpy(device.data()+at,&value,4); };
-    RestoreValue<std::uintptr_t> io(layout.input_device_slot,reinterpret_cast<std::uintptr_t>(device.data()));
+    RestoreValue<std::uintptr_t> io(input_device_slot,reinterpret_cast<std::uintptr_t>(device.data()));
     const auto initialized=rip({0x8b,0x05},6),frame_time=rip({0xf3,0x48,0x0f,0x2a,0x35},9);
     RestoreValue<unsigned> initialized_guard(initialized,*reinterpret_cast<const unsigned*>(initialized)|1u);
     RestoreValue<std::int64_t> time_guard(frame_time,16000000);
     alignas(8) std::array<unsigned char,24> checker{};
-    std::memcpy(checker.data(),&layout.input_check_vtable,sizeof(std::uintptr_t));
+    std::memcpy(checker.data(),&input_check_vtable,sizeof(std::uintptr_t));
     const auto object=reinterpret_cast<std::uintptr_t>(checker.data());
-    const auto original=reinterpret_cast<GameInputCheckUpdate>(layout.input_check_update);
+    const auto original=reinterpret_cast<GameInputCheckUpdate>(input_check_update);
     set(0x8168,1); set(0x817c,1); set(0x8180,1);
     original(object);
     check(checker[16]!=0,"native START + FX-L + FX-R sets the force-crash request even on its first frame");
     std::cout<<"Native first-frame chord reproduced force-crash request\n";
-    GameInput input; check(read_game_input(layout.input_device_slot,input) && input.start && input.fx_left && input.fx_right,
+    GameInput input; check(read_game_input(input_device_slot,input) && input.start && input.fx_left && input.fx_right,
                            "shortcut reader must retain raw chord while neutralizing native force-crash");
-    check(update_game_input_check(original,object,layout.input_check_vtable,true) && checker[16]==0,
+    check(update_game_input_check(original,object,input_check_vtable,true) && checker[16]==0,
           "training-owned combination must clear native force-crash before the native player can fail all gauges");
     float held{}; std::memcpy(&held,checker.data()+20,4);
     check(held==0,"training must also clear native quick-retry hold duration");
@@ -107,21 +112,21 @@ void native_input_conflict(const char* path) {
         for(unsigned n=0;n<4;++n) {
             const bool was_paused=f.game.paused;
             f.shortcuts.poll(f.session,input,f.now+=16); f.tick();
-            check(update_game_input_check(original,object,layout.input_check_vtable,true) && checker[16]==0,
+            check(update_game_input_check(original,object,input_check_vtable,true) && checker[16]==0,
                   "owned native player update must not receive a forced failure on pause or resume");
             check(f.game.paused!=was_paused && !f.session.snapshot().rewinding && f.game.position==position,
                   "native chord pause/resume at zero and mid-song must keep the position without a failure return");
             set(0x8168,0); set(0x817c,0); set(0x8180,0);
-            check(read_game_input(layout.input_device_slot,input),"native release sample");
+            check(read_game_input(input_device_slot,input),"native release sample");
             f.shortcuts.poll(f.session,input,f.now+=1500); f.tick();
             set(0x8168,1); set(0x817c,1); set(0x8180,1);
-            check(read_game_input(layout.input_device_slot,input),"native new chord sample");
+            check(read_game_input(input_device_slot,input),"native new chord sample");
         }
     }
-    check(update_game_input_check(original,object,layout.input_check_vtable,false) && checker[16]!=0,
+    check(update_game_input_check(original,object,input_check_vtable,false) && checker[16]!=0,
           "ordinary gameplay must retain the native force-crash control");
     set(0x8168,0); set(0x817c,0); set(0x8180,0);
-    check(update_game_input_check(original,object,layout.input_check_vtable,false) && checker[16]==0,
+    check(update_game_input_check(original,object,input_check_vtable,false) && checker[16]==0,
           "ordinary native release must still reset the checker");
     std::cout<<"Native shortcut conflict scenarios passed\n";
 }

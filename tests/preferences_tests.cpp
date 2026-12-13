@@ -17,9 +17,17 @@ int main() {
         std::filesystem::create_directories(directory);
         const auto path=directory/L"trainingmaster.ini";
         PreferencesStore store; std::string error;
-        check(store.load(path,error),"missing INI must create defaults beside requested path");
-        check(store.snapshot()==Preferences{},"defaults are 1 second on each side and Insert");
-        const auto defaults=read(path);
+        check(store.load(path,error) && store.snapshot()==Preferences{} && !std::filesystem::exists(path),
+              "missing INI must use defaults without creating a file");
+        auto session_only=store.snapshot();
+        session_only.loop_before=5;
+        check(store.save(session_only,error) && store.snapshot()==session_only && !std::filesystem::exists(path),
+              "edits without a supplied INI must stay in memory");
+        std::filesystem::copy_file(TRAINING_DEFAULT_INI,path);
+        check(store.load(path,error) && store.snapshot()==Preferences{} && read(path)==read(TRAINING_DEFAULT_INI),
+              "startup must load the packaged INI without rewriting it");
+        auto defaults=read(path);
+        std::erase(defaults,'\r');
         check(!store.debug_logging() && defaults.find("[Dev]")==std::string::npos,
               "default preferences must omit the development section");
         check(defaults.find("\nOpacity=0.90\n")!=std::string::npos,"default opacity must include the trailing zero");
@@ -151,6 +159,9 @@ int main() {
         check(store.load(path,error) && !store.debug_logging() && store.save(changed,error) &&
               read(path).find("[Dev]")==std::string::npos,"reloading must recognize removal of the debug setting");
         check(!hotkey_name(changed.hotkey).empty() && !valid_overlay_key(VK_ESCAPE) && !valid_overlay_key(VK_CONTROL),"key naming and capture restrictions");
+        std::filesystem::remove(path);
+        check(!store.save(session_only,error) && !std::filesystem::exists(path) && std::filesystem::is_empty(directory),
+              "saving must not recreate a removed INI or leave a temporary file");
         std::filesystem::remove_all(directory);
         std::cout<<"INI defaults, Unicode path, persistence, malformed values and failed atomic saves passed\n"; return 0;
     } catch(const std::exception& e) {

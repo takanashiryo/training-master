@@ -138,13 +138,13 @@ std::string hotkey_name(const OverlayHotkey& key) {
 Preferences PreferencesStore::snapshot() const { std::lock_guard lock(mutex_); return value_; }
 bool PreferencesStore::debug_logging() const { std::lock_guard lock(mutex_); return debug_logging_.value_or(false); }
 bool PreferencesStore::load(const std::filesystem::path& path,std::string& error) {
-    std::lock_guard lock(mutex_); error.clear(); path_=path; value_={};
+    std::lock_guard lock(mutex_); error.clear(); path_.clear(); value_={};
     debug_logging_.reset();
     std::error_code ec;
-    const bool exists=std::filesystem::exists(path_,ec);
+    const bool exists=std::filesystem::exists(path,ec);
     if(ec) { error="Cannot inspect trainingmaster.ini"; return false; }
-    if(!exists) return write(value_,error);
-    std::ifstream input(path_,std::ios::binary);
+    if(!exists) return true;
+    std::ifstream input(path,std::ios::binary);
     if(!input) { error="Cannot read trainingmaster.ini"; return false; }
     std::string line,section; bool first=true,ok=true;
     while(std::getline(input,line)) {
@@ -186,10 +186,10 @@ bool PreferencesStore::load(const std::filesystem::path& path,std::string& error
         if(!field) { ok=false; error="Invalid INI setting: "+section+"."+key+" (using default/previous valid value)"; }
     }
     if(input.bad()) { error="Cannot finish reading trainingmaster.ini"; return false; }
+    path_=path;
     return ok;
 }
 bool PreferencesStore::write(const Preferences& value,std::string& error) {
-    if(path_.empty()) { error="Configuration path is not initialized"; return false; }
     auto temporary=path_; temporary+=L".tmp."+std::to_wstring(GetCurrentProcessId());
     {
         std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
@@ -212,7 +212,8 @@ bool PreferencesStore::write(const Preferences& value,std::string& error) {
         out.flush();
         if(!out) { out.close(); DeleteFileW(temporary.c_str()); error="Cannot write trainingmaster.ini"; return false; }
     }
-    if(!MoveFileExW(temporary.c_str(),path_.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+    // Only replace an existing INI, even if it was removed after startup.
+    if(!ReplaceFileW(path_.c_str(),temporary.c_str(),nullptr,0,nullptr,nullptr)) {
         const auto code=GetLastError(); DeleteFileW(temporary.c_str());
         error="Cannot save trainingmaster.ini (Windows error "+std::to_string(code)+")"; return false;
     }
@@ -227,7 +228,7 @@ bool PreferencesStore::save(const Preferences& value,std::string& error) {
     }
     auto saved=value;
     saved.background_opacity=static_cast<float>(std::round(static_cast<double>(value.background_opacity)*100.0)/100.0);
-    if(!write(saved,error)) return false;
+    if(!path_.empty() && !write(saved,error)) return false;
     value_=saved; return true;
 }
 PreferencesStore& preferences() { static PreferencesStore store; return store; }

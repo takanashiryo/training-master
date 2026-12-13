@@ -27,6 +27,7 @@ struct Preferences {
 bool valid_overlay_key(unsigned key);
 std::string hotkey_name(const OverlayHotkey& key);
 // Disk access happens only at startup or on an edit, never during playback/polling.
+// With no INI at startup, edits apply to the current session only.
 // A failed save leaves both the previous file and active preferences intact.
 class PreferencesStore {
 public:

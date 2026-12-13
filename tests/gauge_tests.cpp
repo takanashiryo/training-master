@@ -125,16 +125,16 @@ Ptr gauge_at(Ptr player,std::size_t i) {
 }
 float hp(Ptr p) { return at<float>(at<Ptr>(p,8)-12,4); }
 void native_tests(HMODULE module,int fixture) {
-    const Ptr image=reinterpret_cast<Ptr>(module); const auto& a=native::addresses();
+    const Ptr image=reinterpret_cast<Ptr>(module); const auto& a=native::profile().points;
     const auto address=[&](Ptr old) { return image+native_fixture::rva(fixture,old); };
     check(MH_Initialize()==MH_OK,"MinHook init");
     hook(address(0x7accd4),reinterpret_cast<void*>(allocate));
     hook(address(0x751600),reinterpret_cast<void*>(free_native));
     hook(address(0x7ad1e0),reinterpret_cast<void*>(register_exit));
-    Layout l{image+a.world_vtable,image+a.fumen_player_vtable,image+a.fumen_data_vtable,image+a.gauge_ref_vtable,
-        reinterpret_cast<Allocate>(image+a.gauge_allocate),reinterpret_cast<Push>(image+a.gauge_type_push),
-        reinterpret_cast<Build>(image+a.gauge_build_stack),reinterpret_cast<Destroy>(image+a.gauge_destroy_player),
-        reinterpret_cast<Destroy>(image+a.gauge_destroy_types),a.gauge_chart_options?reinterpret_cast<Options>(image+a.gauge_chart_options):nullptr,refresh,reinterpret_cast<Failed>(image+a.gauge_failed),native::world_layout(),native::resolution().chart_gauge_gain};
+    Layout l{image+a.world_vtable.rva,image+a.fumen_player_vtable.rva,image+a.fumen_data_vtable.rva,image+a.gauge_ref_vtable.rva,
+        reinterpret_cast<Allocate>(image+a.gauge_allocate.rva),reinterpret_cast<Push>(image+a.gauge_type_push.rva),
+        reinterpret_cast<Build>(image+a.gauge_build_stack.rva),reinterpret_cast<Destroy>(image+a.gauge_destroy_player.rva),
+        reinterpret_cast<Destroy>(image+a.gauge_destroy_types.rva),a.gauge_chart_options.rva?reinterpret_cast<Options>(image+a.gauge_chart_options.rva):nullptr,refresh,reinterpret_cast<Failed>(image+a.gauge_failed.rva),native::profile().world,native::profile().chart_gauge_gain};
     const auto build_stack=[&](Ptr p,Ptr types,const std::uint64_t* initial,const std::uint64_t* gain) {
         if(l.chart_gauge_gain) return l.build(p,types,initial,gain);
         using Legacy=Ptr(__fastcall*)(Ptr,Ptr,const std::uint64_t*);
@@ -164,13 +164,13 @@ void native_tests(HMODULE module,int fixture) {
     using Current=Ptr(__fastcall*)(Ptr,Ptr);
     const auto selected=[&] {
         std::array<Ptr,2> output{};
-        reinterpret_cast<Current>(image+a.gauge_current)(ptr(player),ptr(output));
+        reinterpret_cast<Current>(image+a.gauge_current.rva)(ptr(player),ptr(output));
         const Ptr result=output[0];
         reinterpret_cast<Destroy>(address(0xb8f20))(ptr(output));
         return result;
     };
     using Update=Ptr(__fastcall*)(Ptr,Ptr,const int*,float);
-    auto update=reinterpret_cast<Update>(image+a.gauge_update);
+    auto update=reinterpret_cast<Update>(image+a.gauge_update.rva);
     alignas(8) std::array<unsigned char,1704> hud{};
     alignas(8) std::array<unsigned char,272> event{};
     at<Ptr>(ptr(hud),16)=ptr(world)+l.world.music;
@@ -237,7 +237,7 @@ int wmain(int argc,wchar_t** argv) {
         if(argc==2) {
             const auto module=LoadLibraryExW(argv[1],nullptr,DONT_RESOLVE_DLL_REFERENCES); check(module!=nullptr,"map reference binary");
             std::string reason; const bool compatible=native::validate(module,reason); check(compatible,reason.c_str());
-            const int fixture=native_fixture::select(reason); if(fixture<0) { FreeLibrary(module); return 77; }
+            const int fixture=native_fixture::select(argv[1]); if(fixture<0) { FreeLibrary(module); return 77; }
             native_tests(module,fixture); FreeLibrary(module);
         }
         std::cout<<"Gauge scenarios passed\n"; return 0;
