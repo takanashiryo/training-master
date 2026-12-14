@@ -31,8 +31,9 @@ int main() {
         check(!store.debug_logging() && defaults.find("[Dev]")==std::string::npos,
               "default preferences must omit the development section");
         check(defaults.find("\nOpacity=0.90\n")!=std::string::npos,"default opacity must include the trailing zero");
-        check(defaults.find("\n[JudgementCounter]\nAlwaysShow=false\nSize=default\n")!=std::string::npos,
-              "judgment counter defaults must be written in their own INI section");
+        check(defaults.find("\n[JudgementMonitor]\nAlwaysShow=false\nSize=default\n"
+                            "Counts=true\nJudgeNames=true\nEarlyLate=true\nAverageOffset=true\n")!=std::string::npos,
+              "Judgement Monitor defaults must be written in their own INI section");
         check(store.snapshot().background_opacity==.90f,"default background opacity must be 90 percent");
         const auto loop_section=defaults.find("\n[Loop]\nStartBufferSeconds=1\nEndBufferSeconds=1\n");
         check(loop_section!=std::string::npos && defaults.find("\n[Overlay]\n")<loop_section,
@@ -41,8 +42,11 @@ int main() {
         check(defaults.find("\n[ChartView]\nColumn=4\nFollowPlayback=true\n")!=std::string::npos,
               "default chart view must write Column and a textual FollowPlayback value");
         auto changed=store.snapshot(); changed.loop_before=0; changed.loop_after=2.75f;
-        changed.background_opacity=.37f; changed.chart_column_measures=7; changed.follow_playback=false; changed.always_show_judgment_counter=true; changed.language=i18n::Language::Chinese;
-        changed.judgment_counter_size=JudgmentCounterSize::Large;
+        changed.background_opacity=.37f; changed.chart_column_measures=7; changed.follow_playback=false; changed.always_show_judgement_monitor=true; changed.language=i18n::Language::Chinese;
+        changed.judgement_monitor_size=JudgementMonitorSize::Large;
+        changed.show_judgement_counts=false;
+        changed.show_early_late=false;
+        changed.show_average_offset=false;
         changed.hotkey={VK_F9,true,true,true};
         check(store.save(changed,error),"changed preferences must persist");
         PreferencesStore restarted;
@@ -61,11 +65,12 @@ int main() {
         }
         auto bad_language=changed; bad_language.language=static_cast<i18n::Language>(99);
         check(!store.save(bad_language,error) && store.snapshot()==changed && read(path)==bytes,"unsupported language must not alter preferences");
-        check(bytes.find("\n[JudgementCounter]\nAlwaysShow=true\nSize=big\n")!=std::string::npos,
-              "counter visibility and the big preset must persist in the new section");
-        auto bad_size=changed; bad_size.judgment_counter_size=static_cast<JudgmentCounterSize>(160);
+        check(bytes.find("\n[JudgementMonitor]\nAlwaysShow=true\nSize=big\n"
+                         "Counts=false\nJudgeNames=true\nEarlyLate=false\nAverageOffset=false\n")!=std::string::npos,
+              "monitor rows and size must persist independently");
+        auto bad_size=changed; bad_size.judgement_monitor_size=static_cast<JudgementMonitorSize>(160);
         check(!store.save(bad_size,error) && store.snapshot()==changed && read(path)==bytes,
-              "unsupported counter presets must preserve preferences");
+              "unsupported monitor presets must preserve preferences");
         check(read(path).find("Language=zh-CN")!=std::string::npos,"Chinese language must persist as zh-CN");
         auto bad=changed; bad.hotkey.key=VK_LBUTTON;
         check(!store.save(bad,error) && store.snapshot()==changed,"mouse buttons cannot become keyboard shortcuts");
@@ -90,7 +95,7 @@ int main() {
         {
             std::ofstream out(path,std::ios::binary|std::ios::trunc);
             out<<"\xef\xbb\xbf[Loop]\nStartBufferSeconds=-5\nEndBufferSeconds=nan\n[Overlay]\nToggle=0x01\nLanguage=invalid\nOpacity=1.1\n"
-                 "[JudgementCounter]\nAlwaysShow=invalid\nSize=invalid\n[ChartView]\nColumn=13\nFollowPlayback=invalid\n";
+                 "[JudgementMonitor]\nAlwaysShow=invalid\nSize=invalid\n[ChartView]\nColumn=13\nFollowPlayback=invalid\n";
         }
         PreferencesStore malformed;
         check(!malformed.load(path,error) && malformed.snapshot()==Preferences{},"malformed known values must fall back safely");
@@ -99,25 +104,27 @@ int main() {
             out<<"[Overlay]\nToggleKey=0x7B\nCtrl=1\nAlt=1\nShift=1\nBackgroundOpacity=0.5\n"
                  "AlwaysShowJudgmentCounter=1\nAlwaysShowJudgementCounter=1\n"
                  "JudgmentCounterFontPercent=180\nJudgementCounterFontPercent=200\n"
+                 "[JudgementCounter]\nAlwaysShow=true\nSize=exbig\n"
+                 "[JudgementMonitor]\nShowCounts=false\nShowBandNames=false\nShowEarlyLate=false\nShowAverageOffset=false\n"
                  "[ChartView]\nDefaultColumnMeasures=6\nDefaultColumnSeconds=12\n";
         }
         check(malformed.load(path,error) && malformed.snapshot()==Preferences{},"obsolete INI keys must be ignored");
         {
             std::ofstream out(path,std::ios::trunc);
             out<<"[Overlay]\nToggle= sHiFt + cTrL + 0XBB ; OEM Plus\n"
-                 "[JudgementCounter]\nAlwaysShow=TRUE\nSize=BIG\n[ChartView]\nFollowPlayback=False\n";
+                 "[JudgementMonitor]\nAlwaysShow=TRUE\nSize=BIG\n[ChartView]\nFollowPlayback=False\n";
         }
         check(malformed.load(path,error) && malformed.snapshot().hotkey==OverlayHotkey{VK_OEM_PLUS,true,false,true},
               "inline modifiers must accept case and spacing variations");
-        check(malformed.snapshot().always_show_judgment_counter && !malformed.snapshot().follow_playback &&
-              malformed.snapshot().judgment_counter_size==JudgmentCounterSize::Large,
+        check(malformed.snapshot().always_show_judgement_monitor && !malformed.snapshot().follow_playback &&
+              malformed.snapshot().judgement_monitor_size==JudgementMonitorSize::Large,
               "textual boolean values and size presets must accept case variations");
         for(const char* invalid:{"Ctrl+","Ctrl++F9","Ctrl+ctrl+F9","Ctrl+0x01","Win+F9","F9+Ctrl"}) {
             { std::ofstream out(path,std::ios::trunc); out<<"[Overlay]\nToggle=Alt+F9\nToggle="<<invalid<<'\n'; }
             check(!malformed.load(path,error) && malformed.snapshot().hotkey==OverlayHotkey{VK_F9,false,true,false},
                   "a malformed chord must preserve the previous valid hotkey");
         }
-        for(const char* numeric:{"[JudgementCounter]\nAlwaysShow=0\n","[JudgementCounter]\nAlwaysShow=1\n",
+        for(const char* numeric:{"[JudgementMonitor]\nAlwaysShow=0\n","[JudgementMonitor]\nAlwaysShow=1\n",
                                  "[ChartView]\nFollowPlayback=0\n","[ChartView]\nFollowPlayback=1\n"}) {
             { std::ofstream out(path,std::ios::trunc); out<<numeric; }
             check(!malformed.load(path,error) && malformed.snapshot()==Preferences{},

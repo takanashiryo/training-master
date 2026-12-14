@@ -6,7 +6,7 @@
 namespace training {
 void set_overlay_failed(bool failed);
 void draw_panel(Session& session);
-void draw_judgment_counter(const State& state);
+void draw_judgement_monitor(const State& state);
 void show_overlay(bool value);
 bool install_overlay(Session& session, std::string& reason);
 // Used by the standalone preview; DLL uses the hooked real device.
