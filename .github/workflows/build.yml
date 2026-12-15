@@ -20,6 +20,9 @@ jobs:
     name: Linux / Windows x64 cross-build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      release_version: ${{ steps.version.outputs.release_version }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     env:
       RUNTIME_DLL: build/linux-cross/trainingmaster.dll
     defaults:
@@ -44,22 +47,41 @@ jobs:
           tar -xf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64/bin" >> "$GITHUB_PATH"
 
+      - name: Select distribution version
+        id: version
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "release_version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "package=training-master-$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "package=training-master-$(TZ=Asia/Hong_Kong date +%F)" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Windows x64
-        run: bash build.sh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
+        run: bash build.sh "-DRELEASE_VERSION=$RELEASE_VERSION"
+
+      - name: Test version metadata
+        run: ctest --test-dir build/linux-cross -R '^training_build_version$' --output-on-failure --no-tests=error
 
       - name: Verify Windows DLL
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
         run: |
           llvm-readobj --file-headers "$RUNTIME_DLL" > "$RUNNER_TEMP/dll-headers.txt"
           grep -q 'IMAGE_FILE_MACHINE_AMD64' "$RUNNER_TEMP/dll-headers.txt"
+          llvm-readobj --coff-resources "$RUNTIME_DLL" > "$RUNNER_TEMP/dll-resources.txt"
+          if grep -q 'Type: VERSIONINFO' "$RUNNER_TEMP/dll-resources.txt"; then
+            test -n "$RELEASE_VERSION" || { echo 'CI DLL contains release metadata.' >&2; exit 1; }
+          else
+            test -z "$RELEASE_VERSION" || { echo 'Release DLL is missing VERSIONINFO.' >&2; exit 1; }
+          fi
           llvm-readobj --coff-imports "$RUNTIME_DLL" > "$RUNNER_TEMP/dll-imports.txt"
           if grep -Ei 'Name: (libc\+\+|libunwind|libwinpthread).*\.dll' "$RUNNER_TEMP/dll-imports.txt"; then
             echo 'The DLL unexpectedly depends on LLVM MinGW runtime DLLs.' >&2
             exit 1
           fi
-
-      - name: Set artifact date
-        id: build_date
-        run: echo "date=$(TZ=Asia/Hong_Kong date +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Prepare runtime package
         run: |
@@ -70,9 +92,31 @@ jobs:
           cp "$RUNTIME_DLL" trainingmaster.ini build/dist/slim/
 
       - name: Upload runtime
+        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: training-master-${{ steps.build_date.outputs.date }}
+          name: ${{ steps.version.outputs.package }}
           path: build/dist/slim/
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    needs: linux-cross-release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && needs.linux-cross-release.outputs.release_version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish the verified runtime archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.linux-cross-release.outputs.artifact_id }}
+        run: |
+          mkdir -p build/dist
+          asset="build/dist/training-master-$GITHUB_REF_NAME.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$asset"
+          unzip -t "$asset"
+          gh release create "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Training Master $GITHUB_REF_NAME" --generate-notes

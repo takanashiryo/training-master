@@ -9,7 +9,8 @@
 
 ## 下载
 
-前往 Actions 页面下载最新构建版本
+- **正式版**可从 [Releases](https://github.com/takanashiryo/training-master/releases) 下载
+- **CI 构建**可从 [Actions](https://github.com/takanashiryo/training-master/actions/workflows/build.yml) 下载，推送或者PR都会触发CI，可尝试未正式发布的新功能
 
 ## 使用
 
@@ -52,3 +53,16 @@ debug=true
 
 所有代码均由 AI 编写，逆向工程由 AI 完成  
 界面由人类设计
+
+## 构建与发布
+
+安装 Git 和 CMake 3.24 或更高版本。Windows 还需安装 Visual Studio 并勾选“使用 C++ 的桌面开发”，Linux 和 macOS 需安装 LLVM MinGW 和 Ninja
+
+在仓库根目录运行脚本即可运行构建
+
+| 平台 | 默认构建（CI） | 正式版构建示例 |
+| --- | --- | --- |
+| Windows | `.\build.bat` | `.\build.bat "-DRELEASE_VERSION=1.2.3"` |
+| Linux / macOS | `bash build.sh` | `bash build.sh -DRELEASE_VERSION=1.2.3` |
+
+Windows 默认输出到 `build/native/Release/trainingmaster.dll`。CI 版在“关于”页显示构建时间，DLL 版本信息留空；正式版使用指定版本号，写入 DLL 信息

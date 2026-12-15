@@ -23,7 +23,6 @@ BEGIN
             VALUE "OriginalFilename", "trainingmaster.dll\0"
             VALUE "ProductName", "Training Master\0"
             VALUE "ProductVersion", "@TRAINING_DLL_VERSION@\0"
-            VALUE "Comments", "Built @TRAINING_BUILD_DATE@\0"
         END
     END
     BLOCK "VarFileInfo"

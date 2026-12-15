@@ -19,7 +19,7 @@ If applicable, add screenshots to help explain your problem.
 
 **Version you running:**
  - Game: [e.g. 2026092400]
- - Training Master: [e.g. YYYY-MM-DD HH:MM]
+ - Training Master: [release version or CI build date and time from About]
  - spice2x Version: [e.g. YY-MM-DD]
 
 **Attach your logs**

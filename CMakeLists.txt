@@ -26,11 +26,13 @@ foreach(license TRAINING_IMGUI_LICENSE TRAINING_MINHOOK_LICENSE)
   string(REGEX REPLACE "^${TRAINING_UTF8_BOM}" "" ${license} "${${license}}")
 endforeach()
 configure_file(src/ui/about.hpp.in generated/training_about.hpp @ONLY)
-# Keep build dates in the About text and DLL metadata in sync.
+# The distribution version is independent of the compiler configuration.
+set(RELEASE_VERSION "" CACHE STRING "Release X.Y.Z (empty for timestamped CI builds)")
 set(training_version_header "${CMAKE_CURRENT_BINARY_DIR}/generated/training_version.hpp")
 set(training_version_resource "${CMAKE_CURRENT_BINARY_DIR}/generated/trainingmaster_version.rc")
 add_custom_target(training_build_version
   COMMAND "${CMAKE_COMMAND}"
+    "-DRELEASE_VERSION=${RELEASE_VERSION}"
     "-DTRAINING_VERSION_HEADER=${training_version_header}"
     "-DTRAINING_VERSION_RESOURCE=${training_version_resource}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_version.cmake"
@@ -68,7 +70,10 @@ add_dependencies(training_ui training_build_version)
 target_include_directories(training_ui PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(training_ui PUBLIC training_core training_song_info training_autoplay training_preferences imgui minhook)
 
-add_library(sdvx_training SHARED src/app/dllmain.cpp src/game/game.cpp "${training_version_resource}")
+add_library(sdvx_training SHARED src/app/dllmain.cpp src/game/game.cpp)
+if(NOT RELEASE_VERSION STREQUAL "")
+  target_sources(sdvx_training PRIVATE "${training_version_resource}")
+endif()
 target_link_libraries(sdvx_training PRIVATE training_game training_ui training_shortcuts training_camera
   training_lane_speed training_draw_clock training_gauge training_song_visuals)
 set_target_properties(sdvx_training PROPERTIES OUTPUT_NAME trainingmaster PREFIX "")

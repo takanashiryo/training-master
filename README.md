@@ -9,7 +9,8 @@ Training Master is a training mod for SDVX. Give you lot of training features
 
 ## Download
 
-Go Action page and download latest build
+- **Stable** can be downloaded from [Releases](https://github.com/takanashiryo/training-master/releases)
+- **CI builds** can be downloaded from [Actions](https://github.com/takanashiryo/training-master/actions/workflows/build.yml). CI is triggered by pushes or pull requests, allowing you to try out new features before they released
 
 ## Use
 
@@ -62,3 +63,19 @@ UI design by human
 - [x] Playback Rate Upper To 2.0x
 - [x] Autoplay can set separately for button or tsumami
 - [x] Disable special chart showcase
+
+## Build and release
+
+Install Git and CMake 3.24 or later. On Windows, install Visual Studio with Desktop development with C++. On Linux or macOS, install LLVM MinGW and Ninja
+
+Run the command from the repository root
+
+| Platform | Default (CI) | Release example |
+| --- | --- | --- |
+| Windows | `.\build.bat` | `.\build.bat "-DRELEASE_VERSION=1.2.3"` |
+| Linux / macOS | `bash build.sh` | `bash build.sh -DRELEASE_VERSION=1.2.3` |
+
+By default, Windows builds are output to `build/native/Release/trainingmaster.dll`. 
+
+For CI builds, the "About" page displays the build timestamp, while the DLL version information is left blank;   
+for official release builds, a specified version number is used and written into the DLL metadata.

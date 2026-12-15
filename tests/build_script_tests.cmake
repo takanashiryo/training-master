@@ -10,6 +10,7 @@ file(WRITE "${fixture}/CMakeLists.txt" [=[
 cmake_minimum_required(VERSION 3.24)
 project(build_wrapper_fixture LANGUAGES NONE)
 file(WRITE "${CMAKE_BINARY_DIR}/observed.txt" "${CMAKE_BUILD_TYPE}\n${MARKER}\n${VALUE_LIST}")
+file(WRITE "${CMAKE_BINARY_DIR}/release-version.txt" "${RELEASE_VERSION}")
 add_custom_target(fixture ALL
   COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_BINARY_DIR}/built-$<CONFIG>")
 if(FAIL_BUILD)
@@ -48,10 +49,14 @@ if(NOT EXISTS "${fixture}/build/output with spaces/built-Release")
   message(FATAL_ERROR "The wrapper did not use BUILD_DIR")
 endif()
 
-set(test_args -B "build/custom output" -G Ninja "-DMARKER:STRING=value with spaces"
+set(test_args -B "build/custom output" -G Ninja "-DRELEASE_VERSION=1.2.3" "-DMARKER:STRING=value with spaces"
   "-DVALUE_LIST:STRING=left\;right")
 run_case("paths, arguments, and invocation from another directory" TRUE "build completed")
 file(READ "${fixture}/build/custom output/observed.txt" observed)
+file(READ "${fixture}/build/custom output/release-version.txt" release_version)
+if(NOT release_version STREQUAL "1.2.3")
+  message(FATAL_ERROR "The wrapper did not forward the release version")
+endif()
 if(NOT observed STREQUAL "Release\nvalue with spaces\nleft;right"
     OR NOT EXISTS "${fixture}/build/custom output/built-Release")
   message(FATAL_ERROR "Configure arguments or Release build were lost: '${observed}'")
@@ -61,6 +66,10 @@ set(test_args "-Bbuild/custom output" -D CMAKE_BUILD_TYPE:STRING=Debug)
 # The cached generator must take priority over a new environment default.
 list(APPEND test_env "CMAKE_GENERATOR=Invalid generator")
 run_case("cached generator and separated -D build configuration" TRUE "Debug build completed")
+file(READ "${fixture}/build/custom output/release-version.txt" release_version)
+if(NOT release_version STREQUAL "")
+  message(FATAL_ERROR "The wrapper reused a stale release version")
+endif()
 if(NOT EXISTS "${fixture}/build/custom output/built-Debug")
   message(FATAL_ERROR "Debug was configured but not built")
 endif()

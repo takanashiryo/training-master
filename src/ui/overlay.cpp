@@ -798,8 +798,12 @@ void draw_about() {
     bool open=true;
     ImGui::SetNextWindowBgAlpha(preferences().snapshot().background_opacity);
     if (!ImGui::BeginPopupModal(i18n::label("About Training Master"),&open,ImGuiWindowFlags_NoResize)) return;
-    ImGui::TextUnformatted(i18n::text("Training Master"));
-    ImGui::Text(i18n::text("Build date %s"),about::build_date);
+    if (about::version[0]) {
+        ImGui::Text("%s %s",i18n::text("Training Master"),about::version);
+    } else {
+        ImGui::TextUnformatted(i18n::text("Training Master"));
+        ImGui::Text(i18n::text("Build date %s"),about::build_date);
+    }
     ImGui::TextUnformatted("Build by Takanashi Ryo");
     section("Third-party Licenses");
     static int selected{};

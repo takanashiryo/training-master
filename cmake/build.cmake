@@ -31,6 +31,9 @@ foreach(index RANGE 0 ${last_arg})
     message([=[Usage: build.bat [CMake configure options]
        bash build.sh [CMake configure options]
 
+Pass -DRELEASE_VERSION=1.2.3 for an undated release. Omitting it
+restores timestamped builds, even when reusing a release build directory.
+
 Environment:
   BUILD_TOOLCHAIN  auto (default), native, or llvm-mingw
   LLVM_MINGW_ROOT  LLVM MinGW installation directory (or put its bin on PATH)
@@ -138,7 +141,8 @@ if(NOT generator)
 endif()
 
 set(command "${CMAKE_COMMAND}" -S "${project_root}" -B "${build_dir}"
-  "-DCMAKE_BUILD_TYPE=${config}" -DCMAKE_POLICY_VERSION_MINIMUM=3.5)
+  "-DCMAKE_BUILD_TYPE=${config}" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+  "-DRELEASE_VERSION:STRING=")
 if(toolchain STREQUAL "llvm-mingw")
   # Check before configuring, rather than failing partway through compiler detection.
   foreach(tool clang clang++ windres)
