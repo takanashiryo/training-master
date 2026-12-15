@@ -36,19 +36,23 @@ int main() {
     put(result.data(),28,1u); put(result.data(),32,static_cast<unsigned char>(1));
     const auto context_ptr=reinterpret_cast<Ptr>(&context),note=reinterpret_cast<Ptr>(&note_ptr),rec=reinterpret_cast<Ptr>(result.data());
     unsigned char out=9; const auto output=reinterpret_cast<Ptr>(&out); bool suppressed{};
+    Hit hit;
     auto run=[&](float current,float judge) { return dispatch(original,context_ptr,output,note,rec,judge,current,region,player_ptr,
-        reinterpret_cast<Ptr>(primary.data()),failed,&suppressed); };
+        reinterpret_cast<Ptr>(primary.data()),failed,&suppressed,&hit); };
     put(point.data(),0,10.f); all_failed=false;
     check(run(9.f,9.f)==output && suppressed && calls==0 && out==0,"lead-in must not update score or gauge");
     all_failed=true; check(run(21.f,21.f)==output && suppressed && calls==0 && out==1,"tail must preserve native all-failed result");
     all_failed=false; put(point.data(),0,15.f);
     check(run(15.01f,15.01f)==output && !suppressed && calls==1 && out==7,"inside must preserve original callback");
+    check(hit.point==bounds.begin && hit.kind==3 && hit.song_time==15.01f,"accepted judgment exposes the native point and song clock");
     put(point.data(),0,10.f);
     check(run(10.01f,10.03f)==output && suppressed && calls==1,"press in buffer excluded despite later callback and timing offset");
+    check(!hit.point,"a suppressed judgment cannot contribute to the loop total");
     put(point.data(),0,9.99f);
     check(run(10.01f,10.01f)==output && suppressed && calls==1,"buffer note cannot create late result inside");
-    context=0;
-    check(run(9.f,9.f)==output && !suppressed && calls==2 && out==7,"invalid context fails open without altering game behavior");
+    context=0; put(point.data(),0,15.f);
+    check(run(15.f,15.f)==output && !hit.point,"another player cannot contribute to the loop score");
+    check(run(9.f,9.f)==output && !suppressed && calls==3 && out==7,"invalid context fails open without altering game behavior");
     std::cout<<"Loop judgment filter scenarios passed\n"; return 0;
  } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }

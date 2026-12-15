@@ -56,7 +56,7 @@ target_link_libraries(training_song_info PUBLIC ole32 oleaut32 windowscodecs)
 
 add_library(training_profile STATIC src/native/profile.cpp src/native/profile_checks.cpp)
 add_library(training_game STATIC src/game/game_policy.cpp src/game/scene_transition.cpp
-  src/game/practice_stage.cpp src/game/judgment_filter.cpp)
+  src/game/practice_stage.cpp src/game/judgment_filter.cpp src/game/loop_score.cpp)
 target_link_libraries(training_game PUBLIC training_profile PRIVATE training_log)
 add_library(training_shortcuts STATIC src/game/shortcuts.cpp src/game/game_input.cpp)
 target_link_libraries(training_shortcuts PUBLIC training_core)
@@ -130,7 +130,7 @@ foreach(t IN LISTS training_targets)
 endforeach()
 if(MINGW)
   foreach(t training_profile_gen training_preview training_loader training_verify training_camera_tests training_chart_tests
-            training_gauge_tests training_lane_speed_tests training_draw_clock_tests training_reverse_audio_tests training_song_info_tests
+            training_gauge_tests training_loop_score_tests training_lane_speed_tests training_draw_clock_tests training_reverse_audio_tests training_song_info_tests
             training_scene_tests training_stage_tests training_track_end_tests training_song_visuals_tests)
     target_link_options(${t} PRIVATE -municode)
   endforeach()

@@ -1,5 +1,7 @@
 # Adapting a game build
 
+For the point layout and score HUD checks, see [Loop scoring](loop-score.md).
+
 The plugin uses [profile_catalog.inc](profile_catalog.inc). Each [fixed profile](profiles/) is self-contained, including builds that used to share a scanner template. Selection requires an x64 PE32+ image and equality of `TimeDateStamp`, `AddressOfEntryPoint` and `SizeOfImage`. The version string is a log label. Duplicate identities or labels fail the build. The plugin never opens the game file to hash it.
 
 Each code point is an RVA paired with the first eight bytes interpreted as a little-endian integer. Data and vtable points contain RVAs. The plugin checks section access, entry bytes, selected vtable slots and layout invariants before publishing any addresses. Unknown builds and damaged points fail without a scan. Changes outside those checks can still affect compatibility.

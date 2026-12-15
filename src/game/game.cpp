@@ -15,6 +15,7 @@
 #include "game/draw_clock.hpp"
 #include "game/gauge.hpp"
 #include "game/judgment_filter.hpp"
+#include "game/loop_score.hpp"
 #include "game/game_input.hpp"
 #include <MinHook.h>
 #include <atomic>
@@ -60,6 +61,8 @@ camera::NemsysTransform original_nemsys_transform{};
 Ptr nemsys_vtable{};
 lane_speed::Controller lane_control;
 gauge::Controller gauge_control;
+loop_score::Controller loop_score_control;
+bool loop_score_fault{};
 bool lane_fault{},lane_reported{};
 lane_speed::Construct original_timing_constructor{};
 lane_speed::KnobDraw original_lane_knob_draw{};
@@ -203,6 +206,7 @@ bool transport_seek(Ptr world, float target,bool seek_audio=true) {
 class GameBackend final : public Backend {
 public:
     Ptr world;
+    std::optional<float> score_seek;
     explicit GameBackend(Ptr p):world(p){}
     bool gauge(const GaugeConfig& config) override {
         if(!gauge_control.set(world,config)) return false;
@@ -230,6 +234,7 @@ public:
     bool seek(float seconds) override {
         const bool reverse=reverse_player.owns_bus();
         const bool ok=transport_seek(world,seconds,!reverse);
+        if(ok) score_seek=seconds;
         if (ok && reverse) reverse_player.seek(seconds);
         debug_log("Native transport seek; target=%.3f reverse=%d backend_ok=%d",seconds,reverse,ok);
         return ok;
@@ -266,9 +271,13 @@ public:
     }
     bool sync_reverse_chart(float seconds) override {
         if (std::fabs(position(world_timer(world))-seconds)<.000001f) return true;
-        return transport_seek(world,seconds,false);
+        return seek_chart(seconds);
     }
-    bool seek_chart(float seconds) override { return transport_seek(world,seconds,false); }
+    bool seek_chart(float seconds) override {
+        if(!transport_seek(world,seconds,false)) return false;
+        score_seek=seconds;
+        return true;
+    }
     bool mute(bool value) override {
         if (music_muted.exchange(value)!=value) {
             ++flush_generation;
@@ -363,6 +372,8 @@ void __fastcall world_update_hook(Ptr world) {
         camera_control.reset(); nemsys_control.reset(); judge_line_control.reset(); cursor_control.reset(); visual_control.reset(); camera_reported=false;
         lane_fault=lane_reported=false;
         current_world=world;
+        loop_score_control={};
+        loop_score_fault=false;
         autoplay::begin_track();
         judgement_monitor::set_colors_swapped(false); judgement_monitor::set_s_critical_enabled(true); judgement_monitor::reset();
         last_s_critical=-1;
@@ -502,6 +513,8 @@ char __fastcall play_state_hook(Ptr world) {
 void __fastcall hud_event_hook(Ptr hud,Ptr events) {
     original_hud_event(hud,events);
     if(!gauge_control.after_events(hud,events)) log(LogLevel::Warn,"Gauge HUD refresh failed");
+    if(updating_world && updating_world==current_world)
+        loop_score_control.after_events(hud,updating_world+native::profile().world.music,field<Ptr>(updating_world,200));
 }
 bool suppress_posteffect_update(Ptr world) {
     if (!world || world!=current_world) return false;
@@ -646,9 +659,11 @@ Ptr __fastcall judgment_event_hook(Ptr context,Ptr output,Ptr note,Ptr result,fl
     if(owned && judgment_region.active) {
         const auto timer=world_timer(updating_world);
         const auto player=field<Ptr>(updating_world,200);
+        judgment_filter::Hit hit;
         returned=judgment_filter::dispatch(original_judgment_event,context,output,note,result,time,
             timer?position(timer):time,judgment_region,player,image+native::profile().points.fumen_player_vtable.rva,
-            fn<judgment_filter::Failed>(native::profile().points.gauge_failed.rva),&suppressed);
+            fn<judgment_filter::Failed>(native::profile().points.gauge_failed.rva),&suppressed,&hit);
+        if(monitor_recording && hit.point) loop_score_control.observe(hit);
     } else returned=original_judgment_event(context,output,note,result,time);
     if(!suppressed && monitor_recording && !suppress_posteffects && owned)
         judgement_monitor::observe_native(result,position(world_timer(updating_world)),note,autoplay::buttons_automatic());
@@ -710,6 +725,15 @@ void __fastcall timer_update_hook(Ptr timer) {
     const auto after=session.snapshot();
     suppress_song_visuals=after.playing && after.enabled && after.hide_song_visuals;
     judgment_region={after.playing && after.enabled && after.loop,after.in,after.out};
+    if(original_judgment_event) {
+        const bool ok=loop_score_control.update(field<Ptr>(world,200),image+native::profile().points.fumen_player_vtable.rva,
+                                               judgment_region,after.paused);
+        if(!ok && !loop_score_fault) log(LogLevel::Warn,"Loop score unavailable for this chart, keeping native score");
+        loop_score_fault=!ok;
+        // Hold the result during the return and the pause after a single pass.
+        if(backend.score_seek && !after.rewinding)
+            loop_score_control.seek(*backend.score_seek,after.paused && after.loops!=state.loops);
+    }
     monitor_recording=after.playing && !after.paused && !after.rewinding && !after.reversing;
     if (after.tainted) mark_tainted(world,after.track);
 }

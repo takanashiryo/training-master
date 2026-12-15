@@ -37,7 +37,7 @@ in `trainingmaster.ini`
 | Playback controls | Seek, pause, resume, or play in reverse |
 | Playback rate | Adjust speed from 0.25x to 2.00x, with preset buttons |
 | Pitch | Shift the music by −12 to +12 semitones. Double-click the slider to restore. |
-| Looping | Mark IN and OUT points, repeat continuously, or loop once |
+| Looping | Mark IN and OUT points, repeat continuously, or loop once; Scores are only recorded by loop section, achieve all CRITICAL / S-CRITICAL awards 10,000,000 |
 | Loop buffer | Set the time added before and after the selected loop |
 | Chart view | View notes and lasers and edit loop points |
 | Judgement Monitor | See totals by grade for each manual hit, hover to see average timing offsets |
