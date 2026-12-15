@@ -1,5 +1,6 @@
 #include "ui/overlay.hpp"
 #include "ui/preferences.hpp"
+#include "ui/judgement_monitor.hpp"
 #include "platform/log.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -102,7 +103,7 @@ bool preview_options_frame(unsigned frame,bool compact) {
         ImGui::ActivateItemByID(ImHashStr(training::i18n::label("Preference"),0,menu));
     }
     if(frame<4) return true;
-    constexpr const char* tabs[]{"General","Chart","Judgment counter","Loop"};
+    constexpr const char* tabs[]{"General","Chart","Judgement Monitor","Loop"};
     const unsigned page=(frame-4)/5;
     if(page>=std::size(tabs)) return true;
     auto* options=ImGui::FindWindowByName("###Preference");
@@ -122,6 +123,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
     const bool narrow=std::wstring(command).find(L"--narrow")!=std::wstring::npos;
     const bool compact=std::wstring(command).find(L"--compact")!=std::wstring::npos;
     const bool options_preview=std::wstring(command).find(L"--smoke-options")!=std::wstring::npos;
+    const bool monitor_preview=std::wstring(command).find(L"--judgement-monitor")!=std::wstring::npos;
     const bool loop_off=std::wstring(command).find(L"--loop-off")!=std::wstring::npos;
     const bool repeat=std::wstring(command).find(L"--repeat")!=std::wstring::npos;
     const bool automatic=std::wstring(command).find(L"--autoplay")!=std::wstring::npos;
@@ -212,6 +214,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
     if (paused_preview) session.submit({session.snapshot().generation,training::Action::Pause});
     ShowWindow(window,SW_SHOWDEFAULT);
     auto last=std::chrono::steady_clock::now();
+    auto next_press=last;
+    unsigned press_index=0;
+    if(monitor_preview) training::judgement_monitor::set_available(true);
     unsigned frames{}; bool done=false, saved=!smoke || options_preview;
     while (!done) {
         MSG message{};
@@ -227,6 +232,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int) {
         if (!game.paused) game.position+=elapsed*game.speed*(game.reversing?-1.f:1.f);
         last=now;
         session.tick(game.position,game.paused,game,elapsed);
+        if(monitor_preview && (smoke ? frames==3 || frames==9 || frames==15 : now>=next_press)) {
+            constexpr struct { unsigned kind; float offset; } presses[]{
+                {2,-.082f},{7,.031f},{4,-.006f},{6,.014f},{8,.057f},{1,-.160f},{3,-.036f}
+            };
+            const auto press=presses[press_index++%std::size(presses)];
+            training::judgement_monitor::record(press.kind,press.offset,true,game.position);
+            next_press=now+std::chrono::milliseconds(210);
+        }
         if (game.finished) { session.result_blocked(); session.end(game); game.finished=false; }
         if(compact) ImGui::SetWindowSize("###Training Master",{780,400});
         device->Clear(0,nullptr,D3DCLEAR_TARGET,D3DCOLOR_XRGB(12,16,27),1,0);

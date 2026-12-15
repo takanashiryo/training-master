@@ -381,7 +381,7 @@ Result resolve_impl(HMODULE module) {
     }
     // Optional score callback. Full-body signatures preserve every layout and
     // branch byte; only six/eight audited rel32 operands vary across builds.
-    // Failure affects the counter only, not existing AutoPlay or training.
+    // If the callback is unavailable, only the Judgement Monitor is disabled.
     auto matches_guard=[&](std::uint32_t at,std::string_view guard) {
         if(!image.in_region(at,guard.size()/2,true)) return false;
         auto nibble=[](char c)->unsigned { return c<='9'?static_cast<unsigned>(c-'0'):static_cast<unsigned>(c-'a'+10); };

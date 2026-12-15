@@ -1,5 +1,5 @@
 #include "ui/overlay.hpp"
-#include "core/judgment.hpp"
+#include "ui/judgement_monitor.hpp"
 #include "ui/preferences.hpp"
 #include <MinHook.h>
 #include <imgui.h>
@@ -529,22 +529,22 @@ int main(int argc,char** argv) {
         std::cout<<"Hidden overlay: no frames/draws="<<hidden<<'\n'; ok &= hidden;
         const auto config=std::filesystem::temp_directory_path()/(L"training-render-"+std::to_wstring(GetCurrentProcessId())+L".ini");
         std::string config_error;
-        if(!training::preferences().load(config,config_error)) throw std::runtime_error("counter config fixture failed");
+        if(!training::preferences().load(config,config_error)) throw std::runtime_error("monitor config fixture failed");
         session.begin({"fixture.vox",1,0,120},true);
-        training::judgment::set_available(true);
+        training::judgement_monitor::set_available(true);
         const auto default_before=frame_count();
-        for(int i=0;i<3;++i) { pass(device.Get()); require(display(),"default hidden counter Present failed"); }
+        for(int i=0;i<3;++i) { pass(device.Get()); require(display(),"default hidden monitor Present failed"); }
         const bool default_hidden=frame_count()==default_before && changed_pixels(device.Get(),back.Get())==0;
-        std::cout<<"Default hidden counter="<<default_hidden<<'\n'; ok &= default_hidden;
-        auto options=training::preferences().snapshot(); options.always_show_judgment_counter=true;
-        if(!training::preferences().save(options,config_error)) throw std::runtime_error("counter config save failed");
-        const auto counter_before=frame_count();
+        std::cout<<"Default hidden monitor="<<default_hidden<<'\n'; ok &= default_hidden;
+        auto options=training::preferences().snapshot(); options.always_show_judgement_monitor=true;
+        if(!training::preferences().save(options,config_error)) throw std::runtime_error("monitor config save failed");
+        const auto monitor_before=frame_count();
         // ImGui measures a newly created auto-sized window on its first frame.
-        for(int i=0;i<3;++i) { pass(device.Get()); require(display(),"judgment-only Present failed"); }
-        const auto counter_pixels=changed_pixels(device.Get(),back.Get());
-        const bool judgment_visible=frame_count()==counter_before+3 && counter_pixels>100;
-        if(!judgment_visible) std::cout<<"Judgment detail: frames="<<frame_count()-counter_before<<" pixels="<<counter_pixels<<'\n';
-        std::cout<<"Hidden main panel, active judgment window="<<judgment_visible<<'\n'; ok &= judgment_visible;
+        for(int i=0;i<3;++i) { pass(device.Get()); require(display(),"monitor-only Present failed"); }
+        const auto monitor_pixels=changed_pixels(device.Get(),back.Get());
+        const bool monitor_visible=frame_count()==monitor_before+3 && monitor_pixels>100;
+        if(!monitor_visible) std::cout<<"Judgement Monitor detail: frames="<<frame_count()-monitor_before<<" pixels="<<monitor_pixels<<'\n';
+        std::cout<<"Hidden main panel, active Judgement Monitor="<<monitor_visible<<'\n'; ok &= monitor_visible;
         TestBackend backend; session.end(backend);
         std::filesystem::remove(config);
         hidden_before=frame_count();

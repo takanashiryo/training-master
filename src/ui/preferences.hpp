@@ -12,15 +12,19 @@ struct OverlayHotkey {
     bool ctrl{},alt{},shift{};
     bool operator==(const OverlayHotkey&) const = default;
 };
-enum class JudgmentCounterSize { Default=100, Large=150, ExtraLarge=200 };
+enum class JudgementMonitorSize { Default=100, Large=150, ExtraLarge=200 };
 struct Preferences {
     float loop_before{1.f},loop_after{1.f};
     OverlayHotkey hotkey;
     float background_opacity{.90f};
     int chart_column_measures{4};
     bool follow_playback{true};
-    bool always_show_judgment_counter{};
-    JudgmentCounterSize judgment_counter_size{JudgmentCounterSize::Default};
+    bool always_show_judgement_monitor{};
+    JudgementMonitorSize judgement_monitor_size{JudgementMonitorSize::Default};
+    bool show_judgement_counts{true};
+    bool show_judgement_band_names{true};
+    bool show_early_late{true};
+    bool show_average_offset{true};
     i18n::Language language{i18n::Language::English};
     bool operator==(const Preferences&) const = default;
 };

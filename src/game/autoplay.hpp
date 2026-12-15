@@ -22,6 +22,8 @@ void configure(const Layout& layout);
 void begin_track();
 // Borrow the native flag for this call only, restoring it even on Windows SEH.
 void update(std::uintptr_t world,bool enabled,Update original,AutoplayMode mode=AutoplayMode::All);
+// AutoJudge also fills in the chip metadata used to recognize timed presses.
+bool buttons_automatic();
 // Select the native flag before the caller dispatches and updates this note.
 bool note_gate(NoteGate original,std::uintptr_t referee,std::uintptr_t note);
 // Native judgment record and return pointer are always preserved unchanged.

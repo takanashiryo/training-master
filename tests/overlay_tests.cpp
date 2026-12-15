@@ -1,6 +1,6 @@
 #include "ui/overlay.hpp"
 #include "ui/preferences.hpp"
-#include "core/judgment.hpp"
+#include "ui/judgement_monitor.hpp"
 #include "training_version.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -58,15 +58,14 @@ std::string render(training::Session& session) {
     ImGui::Render();
     return text;
 }
-std::string render_counter(training::Session& session) {
+std::string render_monitor(training::Session& session) {
     ImGui::GetCurrentContext()->LogBuffer.clear();
     ImGui::NewFrame(); ImGui::LogToBuffer();
-    training::draw_judgment_counter(session.snapshot());
+    training::draw_judgement_monitor(session.snapshot());
     const std::string text=ImGui::GetCurrentContext()->LogBuffer.c_str();
     ImGui::LogFinish(); ImGui::Render(); return text;
 }
-bool counter_color(ImU32 color,float left,float right) {
-    const auto* window=ImGui::FindWindowByName("##judgment-counter");
+bool window_color(const ImGuiWindow* window,ImU32 color,float left,float right) {
     if(!window) return false;
     const float min=window->Pos.x+window->Size.x*left,max=window->Pos.x+window->Size.x*right;
     for(const auto& vertex:window->DrawList->VtxBuffer)
@@ -166,91 +165,195 @@ int main() {
         session.begin(track,true);
         const auto playing=render(session);
         check(playing.find("Training is off")==std::string::npos,"training-off explanation must not be displayed");
-        training::judgment::set_available(true);
-        training::judgment::reset();
-        training::judgment::record(2,-.020f,true);
-        auto counter=render_counter(session);
-        check(counter.find("S-CRITICAL")!=std::string::npos && counter.find("-20.0")!=std::string::npos && counter.find("20.0 ms")!=std::string::npos,
-              "judgment window must display categories, signed mean and absolute mean");
-        training::judgment::reset();
-        for(int i=0;i<2;++i) training::judgment::record(3,-.010f,true);
-        for(int i=0;i<3;++i) training::judgment::record(4,0.f,true);
-        for(int i=0;i<4;++i) training::judgment::record(7,.010f,true);
-        training::judgment::set_s_critical_enabled(false);
-        counter=render_counter(session);
-        check(counter.find("S-CRITICAL")==std::string::npos && counter.find("CRITICAL")!=std::string::npos,
+        training::judgement_monitor::set_available(true);
+        training::judgement_monitor::reset();
+        training::judgement_monitor::record(2,-.080f,true);
+        training::judgement_monitor::record(7,.030f,true);
+        auto monitor=render_monitor(session);
+        check(monitor.find("S-CRITICAL")!=std::string::npos && monitor.find("Avg.")!=std::string::npos,
+              "the average must be visible without hovering");
+        const auto* initial_monitor=ImGui::FindWindowByName("##judgement-monitor");
+        check(initial_monitor && initial_monitor->Active,
+              "the Judgement Monitor window must be active");
+        const auto has_marker=[&](float left,float right) {
+            // Solid marker cores sample the white atlas pixel. White footer glyphs use their own UVs.
+            const auto uv=ImGui::GetFontTexUvWhitePixel();
+            for(const auto& v:initial_monitor->DrawList->VtxBuffer) {
+                if(v.col!=IM_COL32_WHITE || v.uv.x!=uv.x || v.uv.y!=uv.y) continue;
+                const float x=(v.pos.x-initial_monitor->Pos.x)/initial_monitor->Size.x;
+                if(x>=left && x<=right) return true;
+            }
+            return false;
+        };
+        check(has_marker(.10f,.35f) && has_marker(.55f,.70f),"the monitor must draw both hits in one frame");
+        training::judgement_monitor::reset();
+        for(int i=0;i<2;++i) training::judgement_monitor::record(3,-.010f,true);
+        for(int i=0;i<3;++i) training::judgement_monitor::record(4,0.f,true);
+        for(int i=0;i<4;++i) training::judgement_monitor::record(7,.010f,true);
+        training::judgement_monitor::set_s_critical_enabled(false);
+        monitor=render_monitor(session);
+        check(monitor.find("S-CRITICAL")==std::string::npos && monitor.find("CRITICAL")!=std::string::npos,
               "disabled S-CRITICAL must display the five-column layout");
-        const auto* standard_table=ImGui::FindWindowByName("##judgment-counter");
-        check(standard_table && counter.find("9")!=std::string::npos,
+        check(!window_color(initial_monitor,IM_COL32(255,233,42,255),0,1) &&
+              window_color(initial_monitor,IM_COL32(255,244,157,255),.45f,.55f),
+              "the timing bar must also merge the central grade when S-CRITICAL is disabled");
+        check(monitor.find("9")!=std::string::npos && window_color(initial_monitor,IM_COL32(235,242,248,255),.47f,.53f),
               "standard CRITICAL must combine early, central and late counts");
-        check(training::judgment::snapshot().counts[2]==2 && training::judgment::snapshot().counts[3]==3 &&
-              training::judgment::snapshot().counts[4]==4,"switching layouts must preserve the original counts");
-        training::judgment::set_s_critical_enabled(true);
-        counter=render_counter(session);
-        check(counter.find("S-CRITICAL")!=std::string::npos,"enabled S-CRITICAL must restore seven columns");
-        training::judgment::reset(); training::judgment::record(2,-.020f,true);
+        check(training::judgement_monitor::snapshot().counts[2]==2 && training::judgement_monitor::snapshot().counts[3]==3 &&
+              training::judgement_monitor::snapshot().counts[4]==4,"switching layouts must preserve the original counts");
+        training::judgement_monitor::set_s_critical_enabled(true);
+        monitor=render_monitor(session);
+        check(monitor.find("S-CRITICAL")!=std::string::npos,"enabled S-CRITICAL must restore seven columns");
+        training::judgement_monitor::reset(); training::judgement_monitor::record(4,-.020f,true);
         const auto red=ImGui::ColorConvertFloat4ToU32({1.f,.42f,.58f,1.f});
         const auto blue=ImGui::ColorConvertFloat4ToU32({.33f,.70f,1.f,1.f});
-        render_counter(session);
+        render_monitor(session);
         const auto* initial_panel=ImGui::FindWindowByName("###Training Master");
-        const auto* initial_counter=ImGui::FindWindowByName("##judgment-counter");
-        check(initial_panel && initial_counter && initial_panel->Pos.y>=initial_counter->Pos.y+initial_counter->Size.y,
-              "default main window must start below the judgment counter");
+        check(initial_panel && initial_panel->Pos.y==initial_monitor->Pos.y+initial_monitor->Size.y+8.f,
+              "the panel must sit directly below the Judgement Monitor");
         check(initial_panel->Pos.y+initial_panel->Size.y<=io.DisplaySize.y,
               "default main window must fit vertically at the normal display size");
-        check(counter_color(red,0,.3f) && counter_color(blue,.7f,1) && counter_color(red,.4f,.6f),
-              "default early must be red, late blue and negative average red");
-        training::judgment::set_colors_swapped(true); render_counter(session);
-        check(counter_color(blue,0,.3f) && counter_color(red,.7f,1) && counter_color(blue,.4f,.6f),
+        auto directions=[&](ImU32 early,ImU32 late) {
+            return window_color(initial_monitor,early,0,.2f) && window_color(initial_monitor,late,.8f,1.f);
+        };
+        for(const char* label:{"(-) EARLY","LATE (+)"}) {
+            const auto first=monitor.find(label);
+            check(first!=monitor.npos && monitor.find(label,first+1)==monitor.npos,
+                  "each direction should appear only once without hovering");
+        }
+        check(directions(red,blue),"the shared footer places EARLY on the left and LATE on the right");
+        io.AddMousePosEvent(initial_monitor->Pos.x+40,initial_monitor->Pos.y+18);
+        for(int i=0;i<20;++i) render_monitor(session);
+        for(const auto* window:ImGui::GetCurrentContext()->Windows)
+            check(!window->Active || !(window->Flags&ImGuiWindowFlags_Tooltip),"hovering must not duplicate the average");
+        auto average_color=[&](ImU32 color) { return window_color(initial_monitor,color,.4f,.6f); };
+        check(average_color(red),"the negative average follows the default early color");
+        training::judgement_monitor::set_colors_swapped(true); render_monitor(session);
+        check(directions(blue,red) && average_color(blue),
               "swapped setting must reverse labels and negative average");
-        training::judgment::reset(); training::judgment::record(6,.020f,true); render_counter(session);
-        check(counter_color(red,.4f,.6f),"positive average must use swapped late color");
-        training::judgment::set_colors_swapped(false); render_counter(session);
-        check(counter_color(blue,.4f,.6f),"positive average must use default late color");
-        training::judgment::reset(); render_counter(session);
-        check(!counter_color(red,.4f,.6f) && !counter_color(blue,.4f,.6f),"zero average must use neutral color");
-        training::judgment::record(2,-.020f,true);
-        training::show_overlay(false); counter=render_counter(session);
-        check(counter.find("S-CRITICAL")==std::string::npos,
-              "judgment window must default to hidden when the main overlay is closed");
-        auto counter_preferences=training::preferences().snapshot(); counter_preferences.always_show_judgment_counter=true;
-        check(training::preferences().save(counter_preferences,config_error),"counter visibility fixture must save");
-        counter=render_counter(session);
-        check(counter.find("S-CRITICAL")!=std::string::npos,"always-show option must keep the counter visible");
-        counter_preferences.always_show_judgment_counter=false;
-        check(training::preferences().save(counter_preferences,config_error),"counter visibility fixture must restore default");
-        training::show_overlay(true);
-        render_counter(session);
-        const auto original_counter_pos=initial_counter->Pos;
-        const auto original_counter_size=initial_counter->Size;
-        const ImVec2 grip{initial_counter->Pos.x+original_counter_size.x-4.f,initial_counter->Pos.y+original_counter_size.y-4.f};
-        io.AddMousePosEvent(grip.x,grip.y); render_counter(session);
-        io.AddMouseButtonEvent(0,true); render_counter(session);
-        io.AddMousePosEvent(grip.x+120.f,grip.y+48.f); render_counter(session);
-        io.AddMouseButtonEvent(0,false); render_counter(session);
-        check(initial_counter->Size.x==original_counter_size.x && initial_counter->Size.y==original_counter_size.y,
-              "dragging a corner must preserve the counter's preset dimensions");
-        ImGui::SetWindowPos("##judgment-counter",original_counter_pos);
+        training::judgement_monitor::reset(); training::judgement_monitor::record(6,.020f,true); render_monitor(session);
+        check(average_color(red),"positive average must use swapped late color");
+        training::judgement_monitor::set_colors_swapped(false); render_monitor(session);
+        check(average_color(blue),"positive average must use default late color");
+        const auto full_size=initial_monitor->Size;
+        auto rows=training::preferences().snapshot();
+        for(unsigned mask=0;mask<16;++mask) {
+            rows.show_judgement_counts=(mask&1)!=0;
+            rows.show_judgement_band_names=(mask&2)!=0;
+            rows.show_early_late=(mask&4)!=0;
+            rows.show_average_offset=(mask&8)!=0;
+            check(training::preferences().save(rows,config_error),"monitor row selection must save");
+            monitor=render_monitor(session);
+            check(window_color(initial_monitor,IM_COL32(235,242,248,255),.45f,.55f)==rows.show_judgement_counts,
+                  "count visibility must not depend on the other rows");
+            check((monitor.find("S-CRITICAL")!=monitor.npos)==rows.show_judgement_band_names &&
+                  (monitor.find("NEAR")!=monitor.npos)==rows.show_judgement_band_names,
+                  "the band name switch must control all grades");
+            check((monitor.find("EARLY")!=monitor.npos)==rows.show_early_late &&
+                  (monitor.find("LATE")!=monitor.npos)==rows.show_early_late,
+                  "the direction switch must control both labels");
+            check((monitor.find("Avg.")!=monitor.npos)==rows.show_average_offset &&
+                  average_color(blue)==rows.show_average_offset,"the average must have its own display setting");
+            const bool full_height=rows.show_judgement_counts && rows.show_judgement_band_names && rows.show_average_offset;
+            check(window_color(initial_monitor,IM_COL32(101,231,247,102),.12f,.32f) &&
+                  initial_monitor->Size.x==full_size.x && (full_height?initial_monitor->Size.y==full_size.y:initial_monitor->Size.y<full_size.y),
+                  "hiding rows must reclaim height and preserve the timing bar");
+            if(mask==0) {
+                check(has_marker(.45f,.55f),
+                      "the bar alone must retain hit markers");
+            }
+            render(session);
+            check(initial_panel->Pos.y==initial_monitor->Pos.y+initial_monitor->Size.y+8.f,
+                  "the default panel must follow the visible monitor rows");
+        }
+        training::judgement_monitor::reset(); render_monitor(session);
+        check(!average_color(red) && !average_color(blue),"zero average must use neutral color");
+        check(!has_marker(0,1),"reset removes the active timing marks");
+        check(window_color(initial_monitor,IM_COL32(255,73,49,102),0,.12f) &&
+              window_color(initial_monitor,IM_COL32(101,231,247,102),.12f,.32f) &&
+              window_color(initial_monitor,IM_COL32(255,244,157,102),.31f,.46f) &&
+              window_color(initial_monitor,IM_COL32(255,233,42,102),.44f,.56f),
+              "the continuous grade bands must remain visible after all marks expire");
         io.AddMousePosEvent(-100.f,-100.f);
-        const float default_counter_font=initial_counter->FontRefSize;
+        training::judgement_monitor::record(2,-.020f,true);
+        training::show_overlay(false); monitor=render_monitor(session);
+        check(monitor.find("S-CRITICAL")==std::string::npos && !initial_monitor->Active,
+              "Judgement Monitor must default to hidden when the main overlay is closed");
+        auto monitor_preferences=training::preferences().snapshot(); monitor_preferences.always_show_judgement_monitor=true;
+        check(training::preferences().save(monitor_preferences,config_error),"monitor visibility fixture must save");
+        monitor=render_monitor(session);
+        check(monitor.find("S-CRITICAL")!=std::string::npos && initial_monitor->Active &&
+              (initial_monitor->Flags&ImGuiWindowFlags_NoInputs)==ImGuiWindowFlags_NoInputs,
+              "always-show keeps the combined window visible without stealing input");
+        monitor_preferences.always_show_judgement_monitor=false;
+        check(training::preferences().save(monitor_preferences,config_error),"monitor visibility fixture must restore default");
+        training::show_overlay(true);
+        render_monitor(session);
+        const auto original_monitor_pos=initial_monitor->Pos;
+        const auto original_monitor_size=initial_monitor->Size;
+        const ImVec2 bar{original_monitor_pos.x+50,original_monitor_pos.y+original_monitor_size.y*.62f};
+        io.AddMousePosEvent(bar.x,bar.y); render_monitor(session);
+        io.AddMouseButtonEvent(0,true); render_monitor(session);
+        io.AddMousePosEvent(bar.x+40,bar.y+30); render_monitor(session);
+        io.AddMouseButtonEvent(0,false); render_monitor(session);
+        check(initial_monitor->Pos.x==original_monitor_pos.x+40 && initial_monitor->Pos.y==original_monitor_pos.y+30,
+              "dragging the timing bar moves the entire monitor");
+        ImGui::SetWindowPos("##judgement-monitor",original_monitor_pos);
+        const ImVec2 grip{initial_monitor->Pos.x+original_monitor_size.x-4.f,initial_monitor->Pos.y+original_monitor_size.y-4.f};
+        io.AddMousePosEvent(grip.x,grip.y); render_monitor(session);
+        io.AddMouseButtonEvent(0,true); render_monitor(session);
+        io.AddMousePosEvent(grip.x+120.f,grip.y+48.f); render_monitor(session);
+        io.AddMouseButtonEvent(0,false); render_monitor(session);
+        check(initial_monitor->Size.x==original_monitor_size.x && initial_monitor->Size.y==original_monitor_size.y,
+              "dragging a corner must preserve the monitor's preset dimensions");
+        ImGui::SetWindowPos("##judgement-monitor",original_monitor_pos);
+        io.AddMousePosEvent(-100.f,-100.f);
+        const float default_monitor_font=initial_monitor->FontRefSize;
         const float panel_font=initial_panel->FontRefSize;
-        counter_preferences.judgment_counter_size=training::JudgmentCounterSize::Large;
-        check(training::preferences().save(counter_preferences,config_error),"large counter preset must save");
-        render_counter(session);
-        const auto large_size=initial_counter->Size;
-        const float large_font=initial_counter->FontRefSize;
-        check(large_font>default_counter_font && large_size.x>original_counter_size.x && large_size.y>original_counter_size.y,
-              "the large preset must grow the counter and its text");
-        counter_preferences.judgment_counter_size=training::JudgmentCounterSize::ExtraLarge;
-        check(training::preferences().save(counter_preferences,config_error),"extra large counter preset must save");
-        render_counter(session); render(session);
-        check(initial_counter->FontRefSize>large_font && initial_counter->Size.x>large_size.x && initial_counter->Size.y>large_size.y &&
-              initial_panel->FontRefSize==panel_font,"the extra large preset must scale only the counter");
-        counter_preferences.judgment_counter_size=training::JudgmentCounterSize::Default;
-        check(training::preferences().save(counter_preferences,config_error),"counter preset must restore default");
-        render_counter(session);
-        check(initial_counter->Size.x==original_counter_size.x && initial_counter->Size.y==original_counter_size.y,
-              "selecting the default preset must restore the original counter size");
+        monitor_preferences.judgement_monitor_size=training::JudgementMonitorSize::Large;
+        check(training::preferences().save(monitor_preferences,config_error),"large monitor preset must save");
+        render_monitor(session);
+        const auto large_size=initial_monitor->Size;
+        const float large_font=initial_monitor->FontRefSize;
+        check(large_font>default_monitor_font && large_size.x>original_monitor_size.x && large_size.y>original_monitor_size.y,
+              "the large preset must grow the monitor and its text");
+        monitor_preferences.judgement_monitor_size=training::JudgementMonitorSize::ExtraLarge;
+        check(training::preferences().save(monitor_preferences,config_error),"extra large monitor preset must save");
+        render_monitor(session); render(session);
+        check(initial_monitor->FontRefSize>large_font && initial_monitor->Size.x>large_size.x && initial_monitor->Size.y>large_size.y &&
+              initial_panel->FontRefSize==panel_font,"the extra large preset must keep the main font unchanged");
+        check(initial_panel->Pos.y>=initial_monitor->Pos.y+initial_monitor->Size.y && initial_panel->Pos.y+initial_panel->Size.y<=io.DisplaySize.y,
+              "increasing the preset must keep the default main panel clear of the monitor");
+        using Size=training::JudgementMonitorSize;
+        const float previous_font=ImGui::GetStyle().FontSizeBase;
+        ImGui::GetStyle().FontSizeBase=15.f;
+        for(float canvas_width:{1360.f,1080.f,800.f}) {
+            io.DisplaySize.x=canvas_width;
+            const auto measure=[&](Size size) {
+                monitor_preferences.judgement_monitor_size=size;
+                check(training::preferences().save(monitor_preferences,config_error),"monitor preset must save");
+                render_monitor(session);
+                check(initial_monitor->Pos.x>=0 && initial_monitor->Pos.x+initial_monitor->Size.x<=canvas_width,
+                      "every monitor preset must fit the canvas");
+                render(session);
+                check(initial_panel->Pos.y==initial_monitor->Pos.y+initial_monitor->Size.y+8.f,
+                      "the main panel must follow the scaled monitor height");
+                return initial_monitor->Size;
+            };
+            const auto normal=measure(Size::Default);
+            const auto large=measure(Size::Large);
+            const auto extra=measure(Size::ExtraLarge);
+            check(std::abs(large.x-1.5f*normal.x)<=1 && std::abs(extra.x-2.f*normal.x)<=1 &&
+                  std::abs(large.y-1.5f*normal.y)<=2 && std::abs(extra.y-2.f*normal.y)<=2,
+                  "the 150% and 200% presets must scale both dimensions from the same baseline");
+        }
+        ImGui::GetStyle().FontSizeBase=previous_font;
+        io.DisplaySize.x=1360;
+        monitor_preferences.judgement_monitor_size=training::JudgementMonitorSize::Default;
+        check(training::preferences().save(monitor_preferences,config_error),"monitor preset must restore default");
+        render_monitor(session);
+        check(initial_monitor->Size.x==original_monitor_size.x && initial_monitor->Size.y==original_monitor_size.y,
+              "selecting the default preset must restore the original monitor size");
         check(playing.find("Setting")!=std::string::npos && playing.find("AutoPlay")!=std::string::npos &&
               playing.find("AutoPlay diagnostics")==std::string::npos && playing.find("Block camera movement")!=std::string::npos,
               "Setting must expose AutoPlay and camera controls by default");
@@ -464,14 +567,23 @@ int main() {
         activate_option("Follow playback");
         check(persisted().follow_playback,"chart following must be reversible");
 
-        const auto counter_page=select_tab("Judgment counter");
-        for(const char* label:{"Show when the overlay is hidden","Default 100%","Large 150%","Extra large 200%"})
-            check(counter_page.find(label)!=std::string::npos,"counter labels must explain visibility and scaling");
+        const auto monitor_page=select_tab("Judgement Monitor");
+        for(const char* label:{"Show when the overlay is hidden","Counts","Judge names","EARLY / LATE","Average offset","Default 100%","Large 150%","Extra large 200%"})
+            check(monitor_page.find(label)!=std::string::npos,"monitor labels must explain visibility and scaling");
+        activate_option("Judge names");
+        auto visible_rows=persisted();
+        check(visible_rows.show_judgement_counts && !visible_rows.show_judgement_band_names && visible_rows.show_early_late,
+              "disabling judge names must leave the other two rows enabled");
+        activate_option("Counts"); activate_option("EARLY / LATE"); activate_option("Average offset");
+        visible_rows=persisted();
+        check(!visible_rows.show_judgement_counts && !visible_rows.show_judgement_band_names && !visible_rows.show_early_late && !visible_rows.show_average_offset,
+              "all monitor rows can be disabled from preferences");
+        activate_option("Counts"); activate_option("Judge names"); activate_option("EARLY / LATE"); activate_option("Average offset");
         activate_option("Extra large 200%");
-        check(persisted().judgment_counter_size==training::JudgmentCounterSize::ExtraLarge,"counter size must persist");
+        check(persisted().judgement_monitor_size==training::JudgementMonitorSize::ExtraLarge,"monitor size must persist");
         activate_option("Default 100%"); activate_option("Show when the overlay is hidden");
-        check(persisted().always_show_judgment_counter && persisted().judgment_counter_size==training::JudgmentCounterSize::Default,
-              "the visibility switch and default counter size must persist");
+        check(persisted().always_show_judgement_monitor && persisted().judgement_monitor_size==training::JudgementMonitorSize::Default,
+              "the visibility switch and default monitor size must persist");
         activate_option("Show when the overlay is hidden");
 
         const auto loop=select_tab("Loop");
@@ -504,12 +616,14 @@ int main() {
         ImGui::ActivateItemByID(combo->GetID("中文")); render(session);
         check(persisted().language==training::i18n::Language::Chinese,"selecting Chinese must save immediately");
         const auto chinese=render(session);
-        for(const char* expected:{"训练大师","偏好设置","通用","语言","判定计数器","循环","播放控制","移调","立即结束","曲目 ID"})
+        for(const char* expected:{"训练大师","偏好设置","通用","语言","判定监视器","循环","播放控制","移调","立即结束","曲目 ID"})
             check(chinese.find(expected)!=std::string::npos,"Chinese UI must translate tabs, options and training controls");
         check(ImGui::FindWindowByName("###Training Master")==panel && ImGui::FindWindowByName(training::i18n::label("Preference"))==options,
               "switching languages must preserve both windows");
-        check(select_tab("Chart").find("小节")!=std::string::npos && select_tab("Judgment counter").find("超大 200%")!=std::string::npos,
-              "translated tabs must retain their behavior and units");
+        check(select_tab("Chart").find("小节")!=std::string::npos,"chart settings must retain translated units");
+        const auto chinese_monitor=select_tab("Judgement Monitor");
+        for(const auto* label:{"计数","判定名","EARLY / LATE","平均分布差","超大 200%"})
+            check(chinese_monitor.find(label)!=std::string::npos,"monitor settings must support Chinese");
         close_options();
         // English IDs must remain usable for translated controls.
         session.begin(track,true); render(session);

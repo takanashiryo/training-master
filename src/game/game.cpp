@@ -1,7 +1,7 @@
 #include "game/game.hpp"
 #include "core/audio_envelope.hpp"
 #include "core/pitch_shift.hpp"
-#include "core/judgment.hpp"
+#include "ui/judgement_monitor.hpp"
 #include "native/profile.hpp"
 #include "game/scene_transition.hpp"
 #include "game/practice_stage.hpp"
@@ -75,7 +75,7 @@ MusicSelectRoute music_select_route;
 thread_local Ptr updating_world{}, drawing_world{};
 thread_local float draw_update_rate=1.f;
 thread_local bool suppress_posteffects{};
-thread_local bool judgment_recording{};
+thread_local bool monitor_recording{};
 thread_local judgment_filter::Region judgment_region{};
 std::atomic<float> requested_rate{1.f};
 std::atomic<int> requested_pitch{};
@@ -180,7 +180,7 @@ bool transport_seek(Ptr world, float target,bool seek_audio=true) {
             fn<void(__fastcall*)(Ptr,int)>(points.audio_seek.rva)(field<Ptr>(world,184),static_cast<int>(target*1000.f));
         QueryPerformanceCounter(&last_qpc);
         if (seek_audio) ++flush_generation;
-        if(current_world==world) judgment::restore(target);
+        if(current_world==world) judgement_monitor::restore(target);
         if (seek_audio) debug_log("Native seek completed; target=%.3f delta=%.3f",target,delta);
         return true;
     } __except(EXCEPTION_EXECUTE_HANDLER) {
@@ -352,7 +352,7 @@ void __fastcall world_update_hook(Ptr world) {
         lane_fault=lane_reported=false;
         current_world=world;
         autoplay::begin_track();
-        judgment::set_colors_swapped(false); judgment::set_s_critical_enabled(true); judgment::reset();
+        judgement_monitor::set_colors_swapped(false); judgement_monitor::set_s_critical_enabled(true); judgement_monitor::reset();
         last_s_critical=-1;
         judgment_color_last_poll=0;
         requested_rate=1.f;
@@ -377,7 +377,7 @@ void __fastcall world_update_hook(Ptr world) {
         const auto now=GetTickCount64();
         if(!judgment_color_last_poll || now-judgment_color_last_poll>=500) {
             bool swapped{};
-            if(read_judgment_colors(image+points.judgment_color_option.rva,swapped)) judgment::set_colors_swapped(swapped);
+            if(read_judgment_colors(image+points.judgment_color_option.rva,swapped)) judgement_monitor::set_colors_swapped(swapped);
             judgment_color_last_poll=now;
         }
     }
@@ -402,7 +402,7 @@ void __fastcall world_update_hook(Ptr world) {
     }
     const auto previous=updating_world;
     const bool previous_suppression=suppress_posteffects;
-    const bool previous_recording=judgment_recording;
+    const bool previous_recording=monitor_recording;
     const auto previous_region=judgment_region;
     suppress_posteffects=false;
     updating_world=world;
@@ -410,7 +410,7 @@ void __fastcall world_update_hook(Ptr world) {
     const auto control=session.snapshot();
     const bool previous_song_suppression=suppress_song_visuals;
     suppress_song_visuals=control.playing && control.enabled && control.hide_song_visuals;
-    judgment_recording=active && world==current_world && control.playing && !control.paused && !control.rewinding && !control.reversing;
+    monitor_recording=active && world==current_world && control.playing && !control.paused && !control.rewinding && !control.reversing;
     judgment_region={active && world==current_world && control.enabled && control.loop,control.in,control.out};
     const bool automatic=active && world==current_world && control.playing && control.enabled && control.autoplay &&
         !control.reversing && !control.rewinding && supported(world);
@@ -420,14 +420,14 @@ void __fastcall world_update_hook(Ptr world) {
     if(active && current_world==world) {
         const auto value=field<std::uint8_t>(world,points.s_critical_flag);
         if(value<=1 && value!=last_s_critical) {
-            judgment::set_s_critical_enabled(value!=0);
+            judgement_monitor::set_s_critical_enabled(value!=0);
             last_s_critical=value;
         }
     }
     updating_world=previous;
     suppress_posteffects=previous_suppression;
     suppress_song_visuals=previous_song_suppression;
-    judgment_recording=previous_recording;
+    monitor_recording=previous_recording;
     judgment_region=previous_region;
     if (current_world==world) {
         if(lane_fault && !lane_reported) {
@@ -638,8 +638,8 @@ Ptr __fastcall judgment_event_hook(Ptr context,Ptr output,Ptr note,Ptr result,fl
             timer?position(timer):time,judgment_region,player,image+native::profile().points.fumen_player_vtable.rva,
             fn<judgment_filter::Failed>(native::profile().points.gauge_failed.rva),&suppressed);
     } else returned=original_judgment_event(context,output,note,result,time);
-    if(!suppressed && judgment_recording && !suppress_posteffects && owned)
-        judgment::observe_native(result,position(world_timer(updating_world)));
+    if(!suppressed && monitor_recording && !suppress_posteffects && owned)
+        judgement_monitor::observe_native(result,position(world_timer(updating_world)),note,autoplay::buttons_automatic());
     return returned;
 }
 void __fastcall draw_timer_update_hook(Ptr draw,float song_seconds) {
@@ -698,7 +698,7 @@ void __fastcall timer_update_hook(Ptr timer) {
     const auto after=session.snapshot();
     suppress_song_visuals=after.playing && after.enabled && after.hide_song_visuals;
     judgment_region={after.playing && after.enabled && after.loop,after.in,after.out};
-    judgment_recording=after.playing && !after.paused && !after.rewinding && !after.reversing;
+    monitor_recording=after.playing && !after.paused && !after.rewinding && !after.reversing;
     if (session.suppress_result()) mark_tainted(world);
 }
 void __fastcall destroy_hook(Ptr world) {
@@ -857,11 +857,11 @@ void configure_game(const native::FixedProfile& build) {
     autoplay::configure({image+a.world_vtable.rva,image+a.game_context_vtable.rva,a.context,a.flags});
     input_device_slot=image+a.input_device_slot.rva;
     nemsys_vtable=image+a.nemsys_vtable.rva;
-    judgment::set_available(true);
+    judgement_monitor::set_available(true);
     QueryPerformanceFrequency(&frequency);
 }
 
-enum class Failure { Required, Optional, Shortcuts, SongVisuals, Nemsys, Judgment };
+enum class Failure { Required, Optional, Shortcuts, SongVisuals, Nemsys, JudgementMonitor };
 struct Hook { const char* name; Ptr rva; void* detour; void** original; Failure failure; };
 bool enable_hooks(const native::Points& points,std::string& reason) {
     const Hook hooks[]={
@@ -891,7 +891,7 @@ bool enable_hooks(const native::Points& points,std::string& reason) {
         case Failure::Shortcuts: input_device_slot=0; break;
         case Failure::SongVisuals: song_visuals_ready=false; break;
         case Failure::Nemsys: nemsys_vtable=0; break;
-        case Failure::Judgment: judgment::set_available(false); break;
+        case Failure::JudgementMonitor: judgement_monitor::set_available(false); break;
         case Failure::Optional: break;
         }
         log(LogLevel::Warn,std::string("Optional hook unavailable: ")+h.name+" ("+MH_StatusToString(status)+")");

@@ -39,20 +39,20 @@ bool boolean(const std::string& text,bool& value) {
     return true;
 }
 constexpr struct {
-    JudgmentCounterSize size;
+    JudgementMonitorSize size;
     std::string_view token;
-} judgment_counter_sizes[]{
-    {JudgmentCounterSize::Default,"default"},
-    {JudgmentCounterSize::Large,"big"},
-    {JudgmentCounterSize::ExtraLarge,"exbig"}
+} judgement_monitor_sizes[]{
+    {JudgementMonitorSize::Default,"default"},
+    {JudgementMonitorSize::Large,"big"},
+    {JudgementMonitorSize::ExtraLarge,"exbig"}
 };
-std::string_view counter_size_token(JudgmentCounterSize size) {
-    for(const auto& preset:judgment_counter_sizes) if(preset.size==size) return preset.token;
+std::string_view monitor_size_token(JudgementMonitorSize size) {
+    for(const auto& preset:judgement_monitor_sizes) if(preset.size==size) return preset.token;
     return {};
 }
-std::optional<JudgmentCounterSize> parse_counter_size(const std::string& text) {
+std::optional<JudgementMonitorSize> parse_monitor_size(const std::string& text) {
     const auto token=lower(text);
-    for(const auto& preset:judgment_counter_sizes) if(preset.token==token) return preset.size;
+    for(const auto& preset:judgement_monitor_sizes) if(preset.token==token) return preset.size;
     return std::nullopt;
 }
 std::string key_token(unsigned key) {
@@ -152,7 +152,10 @@ bool PreferencesStore::load(const std::filesystem::path& path,std::string& error
         first=false;
         const auto comment=line.find_first_of(";#"); if(comment!=line.npos) line.resize(comment);
         line=trim(line); if(line.empty()) continue;
-        if(line.front()=='[' && line.back()==']') { section=lower(trim(std::string_view(line).substr(1,line.size()-2))); continue; }
+        if(line.front()=='[' && line.back()==']') {
+            section=lower(trim(std::string_view(line).substr(1,line.size()-2)));
+            continue;
+        }
         const auto split=line.find('='); if(split==line.npos) continue;
         const auto key=lower(trim(std::string_view(line).substr(0,split)));
         const auto text=trim(std::string_view(line).substr(split+1)); bool field=true;
@@ -169,11 +172,17 @@ bool PreferencesStore::load(const std::filesystem::path& path,std::string& error
             field=number(text,opacity) && opacity<=1;
             if(field) value_.background_opacity=opacity;
         }
-        else if(section=="judgementcounter" && key=="alwaysshow") field=boolean(text,value_.always_show_judgment_counter);
-        else if(section=="judgementcounter" && key=="size") {
-            const auto size=parse_counter_size(text);
-            field=size.has_value();
-            if(field) value_.judgment_counter_size=*size;
+        else if(section=="judgementmonitor") {
+            if(key=="alwaysshow") field=boolean(text,value_.always_show_judgement_monitor);
+            else if(key=="size") {
+                const auto size=parse_monitor_size(text);
+                field=size.has_value();
+                if(field) value_.judgement_monitor_size=*size;
+            }
+            else if(key=="counts") field=boolean(text,value_.show_judgement_counts);
+            else if(key=="judgenames") field=boolean(text,value_.show_judgement_band_names);
+            else if(key=="earlylate") field=boolean(text,value_.show_early_late);
+            else if(key=="averageoffset") field=boolean(text,value_.show_average_offset);
         }
         else if(section=="chartview" && key=="column")
             field=integer(text,value_.chart_column_measures,1,12);
@@ -203,8 +212,12 @@ bool PreferencesStore::write(const Preferences& value,std::string& error) {
            <<"\nOpacity="<<std::fixed<<std::setprecision(2)<<value.background_opacity
            <<std::defaultfloat<<std::setprecision(std::numeric_limits<float>::max_digits10)
            <<"\n\n[Loop]\nStartBufferSeconds="<<value.loop_before<<"\nEndBufferSeconds="<<value.loop_after
-           <<"\n\n[JudgementCounter]\nAlwaysShow="<<(value.always_show_judgment_counter?"true":"false")
-           <<"\nSize="<<counter_size_token(value.judgment_counter_size)
+           <<"\n\n[JudgementMonitor]\nAlwaysShow="<<(value.always_show_judgement_monitor?"true":"false")
+           <<"\nSize="<<monitor_size_token(value.judgement_monitor_size)
+           <<"\nCounts="<<(value.show_judgement_counts?"true":"false")
+           <<"\nJudgeNames="<<(value.show_judgement_band_names?"true":"false")
+           <<"\nEarlyLate="<<(value.show_early_late?"true":"false")
+           <<"\nAverageOffset="<<(value.show_average_offset?"true":"false")
            <<"\n\n[ChartView]\nColumn="<<value.chart_column_measures
            <<"\nFollowPlayback="<<(value.follow_playback?"true":"false")<<'\n';
         if(debug_logging_.has_value())
@@ -222,8 +235,8 @@ bool PreferencesStore::write(const Preferences& value,std::string& error) {
 bool PreferencesStore::save(const Preferences& value,std::string& error) {
     std::lock_guard lock(mutex_); error.clear();
     if(!valid(value)) { error="Buffers must be non-negative, opacity must be 0-1, column count must be 1-12 measures; choose a valid keyboard key"; return false; }
-    if(counter_size_token(value.judgment_counter_size).empty()) {
-        error="Invalid judgment counter size";
+    if(monitor_size_token(value.judgement_monitor_size).empty()) {
+        error="Invalid Judgement Monitor size";
         return false;
     }
     auto saved=value;

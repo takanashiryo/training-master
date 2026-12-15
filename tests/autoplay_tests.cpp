@@ -18,6 +18,8 @@ bool __fastcall native_gate(Ptr,Ptr) { return false; }
 Ptr __fastcall points(Ptr object) { return *reinterpret_cast<Ptr*>(object+8); }
 void __fastcall mixed_update(Ptr) {
     check(*flag==native_before,"partial mode must retain manual input sampling at frame start");
+    check(autoplay::buttons_automatic()==(native_before || (automatic_request && requested_mode==AutoplayMode::Buttons)),
+          "knob-only AutoPlay must keep manual chip timing enabled");
     alignas(8) std::array<Ptr,3> table{0,0,reinterpret_cast<Ptr>(points)};
     alignas(8) std::array<unsigned char,48> point{};
     std::array<Ptr,2> bounds{reinterpret_cast<Ptr>(point.data()),reinterpret_cast<Ptr>(point.data()+48)};
@@ -38,6 +40,7 @@ Ptr __fastcall native_judge(Ptr,Ptr output,Ptr,float) {
 }
 void __fastcall native_update(Ptr) {
     observed=*flag==1;
+    check(autoplay::buttons_automatic()==observed,"native and full AutoPlay chips have no manual timing");
     check(autoplay::judge(native_judge,0,reinterpret_cast<Ptr>(actual.data()),0,.5f)==reinterpret_cast<Ptr>(actual.data()),
           "native judge return pointer must pass through");
 }
@@ -93,7 +96,8 @@ int main() {
         autoplay::note_gate(native_gate,0,1);
         check(value==0,"SEH also restores the thread's selective-note context");
         autoplay::clear_counters();
-        value=0; check(exception_restores(address) && value==0 && observed,"Windows SEH must restore native autoplay flag");
+        value=0; check(exception_restores(address) && value==0 && observed && !autoplay::buttons_automatic(),
+                       "Windows SEH must restore native autoplay and timing flags");
         value=2; autoplay::update(address,true,native_update);
         check(value==2 && autoplay::snapshot().faulted && autoplay::snapshot().faults==1,"invalid flag stops override without writing");
         value=0; autoplay::begin_track(); autoplay::update(address,true,native_update);

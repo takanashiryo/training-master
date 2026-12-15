@@ -40,6 +40,7 @@ in `trainingmaster.ini`
 | Looping | Mark IN and OUT points, repeat continuously, or loop once |
 | Loop buffer | Set the time added before and after the selected loop |
 | Chart view | View notes and lasers and edit loop points |
+| Judgement Monitor | See totals by grade for each manual hit, hover to see average timing offsets |
 | AutoPlay | Native automatic play: All, Buttons only, or Knobs only |
 | Lane speed | Lock lane speed |
 | Camera | Block camera movement during training |
@@ -59,7 +60,7 @@ UI design by human
 ## Plan
 
 - [ ] WebUI 
-- [x] Judgement Counter 
+- [x] Judgement Monitor
 - [x] Playback Rate Upper To 2.0x
 - [x] Autoplay can set separately for button or tsumami
 - [x] Disable special chart showcase

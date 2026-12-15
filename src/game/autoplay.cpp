@@ -11,6 +11,7 @@ std::atomic<bool> native{},effective{},faulted{};
 thread_local unsigned char* selective_flag{};
 thread_local AutoplayMode selective_mode{AutoplayMode::All};
 thread_local unsigned char selective_native{};
+thread_local bool automatic_buttons{};
 unsigned note_family(std::uintptr_t note) {
     __try {
         if(!note) return 0;
@@ -45,6 +46,7 @@ void configure(const Layout& value) {
     layout=value; begin_track(); clear_counters();
 }
 void begin_track() { faulted=false; native=false; effective=false; last_tick=0; }
+bool buttons_automatic() { return automatic_buttons; }
 void update(std::uintptr_t world,bool enabled,Update original,AutoplayMode mode) {
     ++updates; last_tick=GetTickCount64();
     auto flag=layout.world_vtable && !faulted.load()?flags(world):nullptr;
@@ -53,6 +55,8 @@ void update(std::uintptr_t world,bool enabled,Update original,AutoplayMode mode)
     const auto previous_flag=selective_flag;
     const auto previous_mode=selective_mode;
     const auto previous_native=selective_native;
+    const bool previous_buttons=automatic_buttons;
+    automatic_buttons=before!=0 || (force && mode!=AutoplayMode::Knobs);
     selective_flag=force && mode!=AutoplayMode::All?flag:nullptr;
     selective_mode=mode; selective_native=before;
     native=before!=0; effective=before!=0 || force;
@@ -62,6 +66,7 @@ void update(std::uintptr_t world,bool enabled,Update original,AutoplayMode mode)
     __finally {
         if (force) *flag=before;
         selective_flag=previous_flag; selective_mode=previous_mode; selective_native=previous_native;
+        automatic_buttons=previous_buttons;
     }
 }
 bool note_gate(NoteGate original,std::uintptr_t referee,std::uintptr_t note) {
