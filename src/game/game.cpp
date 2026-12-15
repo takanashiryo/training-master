@@ -22,6 +22,8 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <optional>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -89,7 +91,7 @@ Ptr input_device_slot{};
 GameInputCheckUpdate original_input_check_update{};
 bool input_check_fault_reported{};
 std::mutex taint_mutex;
-std::unordered_set<Ptr> tainted_worlds;
+std::unordered_map<Ptr,PracticeSelection> tainted_worlds;
 std::unordered_set<Ptr> consumed_worlds; // game-thread only; cleared on world destruction
 LARGE_INTEGER frequency{}, last_qpc{};
 using Update=void(__fastcall*)(Ptr);
@@ -127,8 +129,18 @@ float position(Ptr timer) {
     const auto& f=native::profile().points;
     return field<float>(timer,f.time_base)+(field<std::uint8_t>(timer,f.time_enabled)?field<float>(timer,f.time_offset):0.f);
 }
-void mark_tainted(Ptr world) { std::lock_guard lock(taint_mutex); tainted_worlds.insert(world); }
-bool is_tainted(Ptr world) { std::lock_guard lock(taint_mutex); return tainted_worlds.contains(world); }
+void mark_tainted(Ptr world,const Track& track) {
+    // Keep the chart captured at entry through Session::end and native cleanup.
+    std::lock_guard lock(taint_mutex);
+    tainted_worlds.try_emplace(world,PracticeSelection{track.music_id,track.difficulty});
+}
+std::optional<PracticeSelection> practice_selection(Ptr world) {
+    std::lock_guard lock(taint_mutex);
+    const auto it=tainted_worlds.find(world);
+    if(it==tainted_worlds.end()) return std::nullopt;
+    return it->second;
+}
+bool is_tainted(Ptr world) { return practice_selection(world).has_value(); }
 void reset_taint(Ptr world) { std::lock_guard lock(taint_mutex); tainted_worlds.erase(world); }
 bool supported(Ptr world) {
     return supports_training_world(image,world);
@@ -414,7 +426,7 @@ void __fastcall world_update_hook(Ptr world) {
     judgment_region={active && world==current_world && control.enabled && control.loop,control.in,control.out};
     const bool automatic=active && world==current_world && control.playing && control.enabled && control.autoplay &&
         !control.reversing && !control.rewinding && supported(world);
-    if (automatic) mark_tainted(world);
+    if (automatic) mark_tainted(world,control.track);
     if (active && world==current_world) autoplay::update(world,automatic,original_world_update,control.autoplay_mode);
     else original_world_update(world);
     if(active && current_world==world) {
@@ -699,7 +711,7 @@ void __fastcall timer_update_hook(Ptr timer) {
     suppress_song_visuals=after.playing && after.enabled && after.hide_song_visuals;
     judgment_region={after.playing && after.enabled && after.loop,after.in,after.out};
     monitor_recording=after.playing && !after.paused && !after.rewinding && !after.reversing;
-    if (session.suppress_result()) mark_tainted(world);
+    if (after.tainted) mark_tainted(world,after.track);
 }
 void __fastcall destroy_hook(Ptr world) {
     if (current_world==world) {
@@ -727,10 +739,10 @@ bool __fastcall request_next_hook(Ptr scene,Ptr argument) {
             music_select_route.process_id,music_select_route.next_id,music_select_route.parent_id,music_select_route.layer,music_select_route.valid());
     }
     if (table==image+points.alternative_scene_vtable.rva) {
-        const auto world=field<Ptr>(scene,416);
-        if(world && is_tainted(world) && session.native_exit_locked()) return false;
-        if (world && is_tainted(world) && music_select_route.valid()) {
-            const bool accepted=request_music_select(scene,music_select_route,original_request_next);
+        const auto selection=practice_selection(field<Ptr>(scene,416));
+        if(selection && session.native_exit_locked()) return false;
+        if (selection && music_select_route.valid()) {
+            const bool accepted=request_music_select(scene,music_select_route,original_request_next,image,*selection);
             if (accepted) log(LogLevel::Debug,"Practice exit: native parent-flow request accepted; result scene skipped");
             else log(LogLevel::Warn,"Could not return to song selection; practice results remain blocked");
             return accepted;
@@ -754,8 +766,6 @@ bool __fastcall collect_hook(Ptr world) {
                 log(LogLevel::Warn,"Practice stage bookkeeping failed; score collection remains blocked");
                 return false;
             }
-            if (!remember_practice_selection(image,world))
-                log(LogLevel::Warn,"Practice selection memory unavailable; score collection remains blocked");
             consumed_worlds.insert(world);
             if (debug_enabled()) debug_log("Practice consumed stage %d; no scored result collected",field<int>(data,32));
         }

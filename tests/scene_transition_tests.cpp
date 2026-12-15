@@ -19,6 +19,7 @@ struct Manager {
     alignas(8) std::array<std::byte,128> flow{};
     std::vector<Event> events;
     unsigned entered{};
+    training::PracticeSelection restored{};
     int reject_action{};
     int& current() { return *reinterpret_cast<int*>(flow.data()+88); }
 };
@@ -47,6 +48,10 @@ bool __fastcall invoke(Manager* self,unsigned process,int action,Ptr argument) {
                 reinterpret_cast<Ptr>(self->flow.data()),self->current(),event.request.argument);
             self->current()=static_cast<int>(target);
             self->entered=target;
+            if(target==18) {
+                const auto settings=*reinterpret_cast<Ptr*>(self->image+training::native::profile().points.player_settings.rva);
+                self->restored={*reinterpret_cast<unsigned*>(settings+44),*reinterpret_cast<unsigned*>(settings+48)};
+            }
         } else self->entered=process;
     }
     return true;
@@ -75,11 +80,28 @@ int wmain(int argc,wchar_t** argv) {
         Process select{vtable.data(),{},&state,&select_info,&manager};
         const auto route=training::capture_music_select_route(reinterpret_cast<Ptr>(&select));
         check(route.valid() && route.process_id==18,"capture selection route with sentinel default successor");
-        for (int repeat=0;repeat<3;++repeat) {
+        const auto& build=training::native::profile();
+        alignas(8) std::array<std::byte,128> settings{};
+        auto& slot=*reinterpret_cast<Ptr*>(image+build.points.player_settings.rva);
+        const auto previous=slot;
+        slot=reinterpret_cast<Ptr>(settings.data());
+        *reinterpret_cast<Ptr*>(slot)=image+build.points.player_settings_vtable.rva;
+        auto& last_music=*reinterpret_cast<unsigned*>(slot+44);
+        auto& last_difficulty=*reinterpret_cast<unsigned*>(slot+48);
+        last_music=100;
+        last_difficulty=1;
+        const auto return_to_select=[&](unsigned music,unsigned difficulty) {
+            return training::request_music_select(reinterpret_cast<Ptr>(&game),route,next,image,{music,difficulty});
+        };
+        for (unsigned repeat=0;repeat<3;++repeat) {
             manager.current()=43; manager.events.clear();
-            check(training::request_music_select(reinterpret_cast<Ptr>(&game),route,next),"practice exit rejected");
+            // A manual exit can return without a usable result record.
+            const unsigned music=5678+repeat,difficulty=repeat==2?99:4-repeat;
+            check(return_to_select(music,difficulty),"practice exit rejected");
             check(manager.entered==18 && manager.current()==18,
                   "selection must advance APPMAINFLOW; sibling-only jump leaves it in gameplay");
+            check(manager.restored.music==music && manager.restored.difficulty==(repeat==2?0:difficulty),
+                  "manual exit without a result must reselect the practiced song and difficulty");
             check(manager.events.back().request.kind==3 && manager.events.back().request.argument==18,
                   "must use native no-result return-to-selection argument");
             manager.events.clear();
@@ -89,14 +111,24 @@ int wmain(int argc,wchar_t** argv) {
                   "next selection would enter RESULT_SCENE with no result and crash");
             check(manager.events.back().request.argument==selected_chart,"preserve next selected chart argument");
         }
+        *reinterpret_cast<Ptr*>(slot)=0;
+        check(return_to_select(1234,1) && manager.entered==18 && last_music==5680 && last_difficulty==0,
+              "unexpected settings object must not be modified or prevent a safe exit");
+        *reinterpret_cast<Ptr*>(slot)=image+build.points.player_settings_vtable.rva;
+        manager.current()=43;
+        check(return_to_select(UINT32_MAX,1) && last_music==5680 && last_difficulty==0,
+              "missing selection must not overwrite valid settings");
+        manager.current()=43;
         manager.events.clear(); manager.reject_action=3;
-        check(!training::request_music_select(reinterpret_cast<Ptr>(&game),route,next) && manager.events.size()==1,
+        check(!return_to_select(1234,1) && manager.events.size()==1,
               "detach rejection must not resume parent");
         manager.events.clear(); manager.reject_action=0;
         state[0]=8;
-        check(!training::request_music_select(reinterpret_cast<Ptr>(&game),route,next) && manager.events.empty(),"reject stale parent");
+        check(!return_to_select(4321,2) && manager.events.empty(),"reject stale parent");
         state[0]=2; state[3]=2;
-        check(!training::request_music_select(reinterpret_cast<Ptr>(&game),route,next) && manager.events.empty(),"reject stale layer");
+        check(!return_to_select(4321,2) && manager.events.empty(),"reject stale layer");
+        check(last_music==1234 && last_difficulty==1,"stale routes must leave selection untouched");
+        slot=previous;
         std::cout<<"Native parent flow: GAME -> MUSICSELECT -> GAME passed for three consecutive practices.\n";
     } catch(const std::exception& e) { std::cerr<<"FAIL: "<<e.what()<<'\n'; result=1; }
     FreeLibrary(module); return result;

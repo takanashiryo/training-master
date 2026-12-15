@@ -82,7 +82,7 @@ inline constexpr Translation catalog[]{
     TM_TEXT("Buttons only","仅按钮"),
     TM_TEXT("Knobs only","仅旋钮"),
     TM_TEXT("Fix Lane Speed","固定谱面流速"),
-    TM_TEXT("Chart changes only","仅谱面内部变速"),
+    TM_TEXT("BPM changes only","仅 BPM 变化"),
     TM_TEXT("All also compensates for playback rate changes.","全部也会补偿播放倍率变化，保持当前下落速度。"),
     TM_TEXT("Block camera movement","固定镜头"),
     TM_TEXT("Gauge###gauge-enabled","血条"),

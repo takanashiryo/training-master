@@ -57,7 +57,7 @@ target_link_libraries(training_song_info PUBLIC ole32 oleaut32 windowscodecs)
 add_library(training_profile STATIC src/native/profile.cpp src/native/profile_checks.cpp)
 add_library(training_game STATIC src/game/game_policy.cpp src/game/scene_transition.cpp
   src/game/practice_stage.cpp src/game/judgment_filter.cpp)
-target_link_libraries(training_game PUBLIC training_profile)
+target_link_libraries(training_game PUBLIC training_profile PRIVATE training_log)
 add_library(training_shortcuts STATIC src/game/shortcuts.cpp src/game/game_input.cpp)
 target_link_libraries(training_shortcuts PUBLIC training_core)
 foreach(feature autoplay camera song_visuals gauge lane_speed draw_clock)

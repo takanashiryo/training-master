@@ -375,8 +375,8 @@ int main() {
               "loop icon must be disabled before training starts");
         check(playing.find("Fix Lane Speed")!=std::string::npos && !session.snapshot().lane_speed_locked,
               "Setting must expose the speed lock, default off");
-        check(playing.find("Chart changes only")!=std::string::npos,
-              "Lane Speed dropdown must show the chart-only default");
+        check(playing.find("BPM changes only")!=std::string::npos,
+              "Lane Speed dropdown must show the BPM-only default");
         for(const char* id:{"AutoPlay","Fix Lane Speed","Block camera movement","Gauge###gauge-enabled"}) {
             activate_transport(session,id); session.tick(0,false,backend);
         }
