@@ -37,7 +37,9 @@ The existing callback at `0x4C3880` provides the grade and signed seconds at Jud
 
 AutoJudge at `0x4AC4C0` also populates button metadata. The current AutoPlay mode therefore filters automatic button hits from timing samples while keeping their counts. Knob-only AutoPlay still accepts manual presses. Hold ticks after the head, lasers and misses do not contribute afterimages or affect the mean.
 
-The last 64 timed presses use a monotonic clock. Each has a short bright core and a 650 ms fade, independent of playback speed. A seek or track reset clears the trail. Run `training_preview.exe --judgement-monitor` to see simulated presses. Add `--smoke` to write a frame to `preview.bmp` in the working directory.
+The last 64 timed presses use a monotonic clock. Each has a short bright core and a 650 ms fade, independent of playback speed. A seek or track reset clears the trail. The standalone `training_preview.exe` shows simulated presses by default. Use `--no-judgement-monitor` to disable them or `--smoke` to write a frame to `preview.bmp` in the working directory.
+
+Set the CMake cache path `TRAINING_PREVIEW_CONTENTS` to the local game contents directory to preview song 2304 (MAXIMUM). The preview reads the chart and jacket locally and simulates playback. Pass `--contents="<path>"` to override the directory at launch. With no directory configured, it checks the working directory. If the chart is unavailable, it uses the simulated track.
 
 ## Offline compatibility
 

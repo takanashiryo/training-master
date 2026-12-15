@@ -108,6 +108,8 @@ add_executable(training_verify EXCLUDE_FROM_ALL src/app/verify.cpp)
 target_link_libraries(training_verify PRIVATE minhook training_profile)
 add_executable(training_preview WIN32 EXCLUDE_FROM_ALL src/app/preview.cpp)
 target_link_libraries(training_preview PRIVATE training_ui)
+set(TRAINING_PREVIEW_CONTENTS "" CACHE PATH "Local game contents directory for the standalone preview")
+target_compile_definitions(training_preview PRIVATE TRAINING_PREVIEW_CONTENTS=L"${TRAINING_PREVIEW_CONTENTS}")
 add_executable(training_loader EXCLUDE_FROM_ALL src/app/loader.cpp)
 
 enable_testing()
