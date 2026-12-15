@@ -8,7 +8,7 @@ The [implementation](../ui/judgement_monitor.cpp) handles the totals, timing sam
 
 IDA MCP analysis of `soundvoltex.dll` version `2026102700`, SHA-256 `050effda75a63aaab67aff3a49774defe09e4f5ea926c8175bd5cc4288c1a44c`. All addresses below are RVAs in that sample.
 
-- `0x41E840` selects the standard table at `0xBD23C0` or the alternate table at `0xBD23D0` for lanes 5 and 6 with a nonzero chart field at +12. The ButtonNote constructor at `0x4B2240` copies that field to +28 and the selected table into the judgment point.
+- `0x41E840` selects the standard table at `0xBD23C0` or the alternate table at `0xBD23D0` for lanes 5 and 6 with a nonzero chart field at +12. At `0x41EEEE` the caller passes that field in R9D. The ButtonNote constructor stores R9D at **ButtonNote +24** (`0x4B2285`) and an independent float at +28 (`0x4B2292`). The callback receives a pointer to the shared pointer, so dereference it once before reading the flag. The separate JudgeResult structure still stores the button subtype at +28.
 - `0x4AC370` dispatches manual chips to `0x4AC930`, which subtracts note time from press time. The lookup at `0x4AD5A0` advances while the signed offset is greater than or equal to the next threshold. The interval includes its lower bound and excludes its upper bound.
 - Initializers `0x853F0` and `0x855A0` supply the following binary32 thresholds in seconds. Milliseconds are rounded here for readability.
 
@@ -38,3 +38,16 @@ The existing callback at `0x4C3880` provides the grade and signed seconds at Jud
 AutoJudge at `0x4AC4C0` also populates button metadata. The current AutoPlay mode therefore filters automatic button hits from timing samples while keeping their counts. Knob-only AutoPlay still accepts manual presses. Hold ticks after the head, lasers and misses do not contribute afterimages or affect the mean.
 
 The last 64 timed presses use a monotonic clock. Each has a short bright core and a 650 ms fade, independent of playback speed. A seek or track reset clears the trail. Run `training_preview.exe --judgement-monitor` to see simulated presses. Add `--smoke` to write a frame to `preview.bmp` in the working directory.
+
+## Offline compatibility
+
+All 16 samples listed in the [profile catalog](profile_catalog.inc) from `2025120900` through `2026102700` share the ButtonNote field layout, 40-byte JudgeResult, manual chip and hold routines, and lookup logic. The standard, flagged FX, hold head and hold body tables have identical grade sequences and binary32 thresholds across these samples. The two score callback bodies use the same argument layout. The effective S-CRITICAL field and palette accessor come from each build's profile.
+
+| Sample labels (inclusive) | Callback bytes | GameWorld S-CRITICAL offset | Palette accessor bytes |
+| --- | ---: | ---: | ---: |
+| 2025120900 | 708 | 1196 | 102 |
+| 2025122600–2026071400 | 708 | 1196 | 83 |
+| 2026080500 | 708 | 1212 | 83 |
+| 2026082500–2026102700 | 670 | 1180 | 83 |
+
+These checks cover the supplied binaries only. When reviewing a new build, follow the table selection through the constructor and check its destination field independently from the callback signature. Verify the signed delta and hold point index in the result producer, then test the overlay during play.

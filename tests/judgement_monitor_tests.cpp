@@ -58,20 +58,37 @@ int main() {
         const auto result=reinterpret_cast<std::uintptr_t>(native.data());
         observe_native(result,0,0,true);
         check(snapshot().next_press==3 && snapshot().counts[2]==4,"automatic chips count without flashing");
-        unsigned lane=5;
-        std::memcpy(native.data()+20,&lane,4);
-        std::array<int,8> button{};
-        button[7]=1;
-        const auto object=reinterpret_cast<std::uintptr_t>(button.data());
-        observe_native(result,0,reinterpret_cast<std::uintptr_t>(&object));
-        check(snapshot().recent[3].window==TimingWindow::WideFx,"flagged FX chips use the wider early critical interval");
+        // ButtonNote +24 and +28 come from different constructor arguments.
+        // Keep them independent of the type and family fields in JudgeResult.
+        struct ButtonNote {
+            unsigned char prefix[24]{};
+            int fx_flag{};
+            float position{};
+        } button;
+        const auto object=reinterpret_cast<std::uintptr_t>(&button);
+        const auto note=reinterpret_cast<std::uintptr_t>(&object);
+        auto chip=[&](unsigned lane,int flag,float position,float delta) {
+            button.fx_flag=flag;
+            button.position=position;
+            std::memcpy(native.data()+20,&lane,4);
+            std::memcpy(native.data()+8,&delta,4);
+            const auto index=snapshot().next_press;
+            observe_native(result,0,note);
+            return snapshot().recent[index];
+        };
+        for(unsigned lane:{5u,6u}) {
+            const auto ordinary=chip(lane,0,1.f,-.032f);
+            const auto wide=chip(lane,1,0.f,-.080f);
+            check(ordinary.window==TimingWindow::Standard && wide.window==TimingWindow::WideFx,
+                  "FX timing must follow the chart flag at ButtonNote +24 regardless of the float at +28");
+            check(tick_position(ordinary)<-2.5f && tick_position(wide)>-3.f && tick_position(wide)<-2.f,
+                  "ordinary and wide FX presses must interpolate within their native CRITICAL bands");
+        }
+        const auto index=snapshot().next_press;
         observe_native(result,0,1);
-        check(snapshot().next_press==5 && snapshot().recent[4].window==TimingWindow::Standard,
+        check(snapshot().next_press==index+1 && snapshot().recent[index].window==TimingWindow::Standard,
               "a missing FX flag must not discard an otherwise valid press");
-        lane=1;
-        std::memcpy(native.data()+20,&lane,4);
-        observe_native(result,0,reinterpret_cast<std::uintptr_t>(&object));
-        check(snapshot().recent[5].window==TimingWindow::Standard,"ordinary chips use the standard interval");
+        check(chip(1,1,1.f,-.032f).window==TimingWindow::Standard,"BT chips use the standard interval");
         observe_native(0); observe_native(1);
         reset();
         auto hold=[&](unsigned lane_id,unsigned index,unsigned type,float delta,bool automatic=false,unsigned grade=5) {

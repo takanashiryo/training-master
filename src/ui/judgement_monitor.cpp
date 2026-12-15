@@ -52,9 +52,9 @@ namespace {
 // Preserve a separate faulting frame: Clang SEH cannot protect loads in the
 // same frame as __try, even though MSVC accepts the original inline form.
 __declspec(noinline) bool wide_fx_note(std::uintptr_t note) {
-    // ButtonNote copies the chart's FX flag to +28 (see src/native/judgement-monitor.md).
+    // ButtonNote +24 holds the chart flag. The float at +28 is independent.
     const auto button=*reinterpret_cast<const std::uintptr_t*>(note);
-    return button && *reinterpret_cast<const int*>(button+28)!=0;
+    return button && *reinterpret_cast<const int*>(button+24)!=0;
 }
 __declspec(noinline) void observe_native_unchecked(std::uintptr_t result,float position,std::uintptr_t note,bool automatic) {
     if(!result) return;
