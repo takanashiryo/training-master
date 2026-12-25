@@ -648,7 +648,7 @@ Ptr __fastcall judgment_event_hook(Ptr context,Ptr output,Ptr note,Ptr result,fl
         const auto player=field<Ptr>(updating_world,200);
         returned=judgment_filter::dispatch(original_judgment_event,context,output,note,result,time,
             timer?position(timer):time,judgment_region,player,image+native::profile().points.fumen_player_vtable.rva,
-            fn<judgment_filter::Failed>(native::profile().points.gauge_failed.rva),&suppressed);
+            fn<judgment_filter::Failed>(native::profile().points.gauge_failed.rva),native::profile().gauge.failed_slot,&suppressed);
     } else returned=original_judgment_event(context,output,note,result,time);
     if(!suppressed && monitor_recording && !suppress_posteffects && owned)
         judgement_monitor::observe_native(result,position(world_timer(updating_world)),note,autoplay::buttons_automatic());
@@ -862,7 +862,7 @@ void configure_game(const native::FixedProfile& build) {
         fn<gauge::Destroy>(a.gauge_destroy_player.rva),fn<gauge::Destroy>(a.gauge_destroy_types.rva),
         a.gauge_chart_options.rva?fn<gauge::Options>(a.gauge_chart_options.rva):nullptr,
         fn<gauge::Refresh>(a.gauge_hud_refresh.rva),fn<gauge::Failed>(a.gauge_failed.rva),
-        build.world,build.chart_gauge_gain});
+        build.world,build.chart_gauge_gain,build.gauge});
     log(LogLevel::Debug,"Native Gauge switching and ARS stacks located");
     autoplay::configure({image+a.world_vtable.rva,image+a.game_context_vtable.rva,a.context,a.flags});
     input_device_slot=image+a.input_device_slot.rva;

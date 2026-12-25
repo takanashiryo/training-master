@@ -134,7 +134,8 @@ void native_tests(HMODULE module,int fixture) {
     Layout l{image+a.world_vtable.rva,image+a.fumen_player_vtable.rva,image+a.fumen_data_vtable.rva,image+a.gauge_ref_vtable.rva,
         reinterpret_cast<Allocate>(image+a.gauge_allocate.rva),reinterpret_cast<Push>(image+a.gauge_type_push.rva),
         reinterpret_cast<Build>(image+a.gauge_build_stack.rva),reinterpret_cast<Destroy>(image+a.gauge_destroy_player.rva),
-        reinterpret_cast<Destroy>(image+a.gauge_destroy_types.rva),a.gauge_chart_options.rva?reinterpret_cast<Options>(image+a.gauge_chart_options.rva):nullptr,refresh,reinterpret_cast<Failed>(image+a.gauge_failed.rva),native::profile().world,native::profile().chart_gauge_gain};
+        reinterpret_cast<Destroy>(image+a.gauge_destroy_types.rva),a.gauge_chart_options.rva?reinterpret_cast<Options>(image+a.gauge_chart_options.rva):nullptr,refresh,reinterpret_cast<Failed>(image+a.gauge_failed.rva),native::profile().world,native::profile().chart_gauge_gain,native::profile().gauge};
+    const auto failed_offset=l.gauge.has_clear_flag?9u:8u;
     const auto build_stack=[&](Ptr p,Ptr types,const std::uint64_t* initial,const std::uint64_t* gain) {
         if(l.chart_gauge_gain) return l.build(p,types,initial,gain);
         using Legacy=Ptr(__fastcall*)(Ptr,Ptr,const std::uint64_t*);
@@ -189,6 +190,7 @@ void native_tests(HMODULE module,int fixture) {
         check(at<Ptr>(d.proxy,0)==ptr(player)+88 && at<Ptr>(at<Deque>(ptr(world),l.world.gauge_types).proxy,0)==ptr(world)+l.world.gauge_types,"native proxies follow moved headers");
         const auto count=allocations.size();
         for(unsigned i=0;i<80;++i) check(c.set(ptr(world),{true,static_cast<GaugeType>(type),static_cast<float>(i)}),"live slider reset");
+        check(selected()==current && c.failed(ptr(world),failed) && !failed,"high initial HP must leave the primary gauge active");
         check(allocations.size()==count,"dragging slider reuses native history capacity");
         check(c.set(ptr(world),{true,static_cast<GaugeType>(type),64.f}),"reset test blood");
         int critical=6; update(current,ptr(point),&critical,1.f);
@@ -202,13 +204,13 @@ void native_tests(HMODULE module,int fixture) {
             check(c.reset(ptr(world)) && hp(current)==64.f && c.failed(ptr(world),failed) && !failed,"reset clears native fatal state");
         }
         if(type>=4) {
-            for(unsigned n=0;n<400 && !at<unsigned char>(at<Ptr>(current,8)-12,9);++n)
+            for(unsigned n=0;n<400 && !at<unsigned char>(at<Ptr>(current,8)-12,failed_offset);++n)
                 update(current,ptr(point),&miss,3.f+n);
             check(c.failed(ptr(world),failed) && !failed,"ARS downgrade must not be mistaken for fatal failure");
             check(selected()==gauge_at(ptr(player),d.count-2),"native ARS falls back in original order");
             for(unsigned n=0;n<400;++n) for(std::size_t i=0;i<d.count;++i) update(gauge_at(ptr(player),i),ptr(point),&miss,3.f+n);
-            check(at<unsigned char>(at<Ptr>(current,8)-12,9)!=0,"ARS primary fails through native damage");
-            check(c.reset(ptr(world)) && hp(current)==64 && !at<unsigned char>(at<Ptr>(current,8)-12,9),"practice reset restores failed ARS primary");
+            check(at<unsigned char>(at<Ptr>(current,8)-12,failed_offset)!=0,"ARS primary fails through native damage");
+            check(c.reset(ptr(world)) && hp(current)==64 && !at<unsigned char>(at<Ptr>(current,8)-12,failed_offset),"practice reset restores failed ARS primary");
             check(selected()==current,"reset reactivates requested ARS primary");
             check(hp(gauge_at(ptr(player),0))==0,"ARS fallback resets to its native initial HP");
         }

@@ -28,17 +28,20 @@ PracticeStageRecord::PracticeStageRecord(unsigned ordinal,unsigned music,unsigne
     at<unsigned>(p,layout.tag)=practice_stage_tag;
     if(layout.challenge_present) at<std::uint8_t>(p,layout.challenge_present)=0;
     at<std::uint8_t>(p,layout.excluded)=1; // exclude from native pending-track serialization
-    // Borrowed EMPTY native containers. Append deep-copies them with the game's
-    // allocator; no plugin allocation is ever owned/freed by the game.
-    const auto sentinel=reinterpret_cast<std::uintptr_t>(sentinel_.data());
-    sentinel_[0]=sentinel_[1]=sentinel;
-    buckets_.fill(sentinel);
-    at<float>(p,layout.field(808))=1.f;
-    at<std::uintptr_t>(p,layout.field(816))=sentinel;
-    at<std::uintptr_t>(p,layout.field(832))=reinterpret_cast<std::uintptr_t>(buckets_.data());
-    at<std::uintptr_t>(p,layout.field(840))=at<std::uintptr_t>(p,layout.field(848))=reinterpret_cast<std::uintptr_t>(buckets_.data()+buckets_.size());
-    at<unsigned>(p,layout.field(864))=7;
-    at<unsigned>(p,layout.field(868))=8;
+    // A zeroed prefix already represents empty vectors and shared pointers.
+    if(layout.hash_base) {
+        // Borrowed EMPTY native containers. Append deep-copies them with the game's
+        // allocator; no plugin allocation is ever owned/freed by the game.
+        const auto sentinel=reinterpret_cast<std::uintptr_t>(sentinel_.data());
+        sentinel_[0]=sentinel_[1]=sentinel;
+        buckets_.fill(sentinel);
+        at<float>(p,layout.field(808))=1.f;
+        at<std::uintptr_t>(p,layout.field(816))=sentinel;
+        at<std::uintptr_t>(p,layout.field(832))=reinterpret_cast<std::uintptr_t>(buckets_.data());
+        at<std::uintptr_t>(p,layout.field(840))=at<std::uintptr_t>(p,layout.field(848))=reinterpret_cast<std::uintptr_t>(buckets_.data()+buckets_.size());
+        at<unsigned>(p,layout.field(864))=7;
+        at<unsigned>(p,layout.field(868))=8;
+    }
     for (unsigned i=0;i<3;++i) at<unsigned>(p,layout.field(872+276*i))=5;
 }
 bool is_practice_stage(std::uintptr_t record) {

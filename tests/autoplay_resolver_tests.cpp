@@ -234,6 +234,8 @@ int main(int argc,char** argv) {
         const auto r=training::autoplay_discovery::resolve(module);
         check("reference game input ABI verified without running game code",r && r.layout.input_device_slot);
         check("reference palette option ABI verified",r && r.layout.judgment_color_option);
+        check("reference judgment callback and gauge interface verified",r && r.layout.judgment_event &&
+              r.layout.judgment_gauge && r.layout.judgment_gauge_vtable && r.layout.judgment_gauge_operand);
         if(module) FreeLibrary(module);
     }
     { Fixture f; f.data[f.judge+0x200+19]=0;

@@ -18,6 +18,7 @@ struct Layout {
     Destroy destroy_player{},destroy_types{}; Options options{}; Refresh refresh{}; Failed failed{};
     native::WorldLayout world{};
     bool chart_gauge_gain{true};
+    native::GaugeLayout gauge{};
 };
 // Owns native queues while the game thread borrows the replacement. Every
 // allocation and destruction goes through the game's own container routines.

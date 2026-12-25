@@ -43,7 +43,7 @@ Set the CMake cache path `TRAINING_PREVIEW_CONTENTS` to the local game contents 
 
 ## Offline compatibility
 
-All 16 samples listed in the [profile catalog](profile_catalog.inc) from `2025120900` through `2026102700` share the ButtonNote field layout, 40-byte JudgeResult, manual chip and hold routines, and lookup logic. The standard, flagged FX, hold head and hold body tables have identical grade sequences and binary32 thresholds across these samples. The two score callback bodies use the same argument layout. The effective S-CRITICAL field and palette accessor come from each build's profile.
+All 17 samples listed in the [profile catalog](profile_catalog.inc) from `2025120900` through `2026122101` share the ButtonNote field layout, 40-byte JudgeResult, manual chip and hold routines, and lookup logic. The standard, flagged FX, hold head and hold body tables have identical grade sequences and binary32 thresholds across these samples. The three score callback bodies use the same argument layout. The effective S-CRITICAL field and palette accessor come from each build's profile.
 
 | Sample labels (inclusive) | Callback bytes | GameWorld S-CRITICAL offset | Palette accessor bytes |
 | --- | ---: | ---: | ---: |
@@ -51,5 +51,8 @@ All 16 samples listed in the [profile catalog](profile_catalog.inc) from `202512
 | 2025122600–2026071400 | 708 | 1196 | 83 |
 | 2026080500 | 708 | 1212 | 83 |
 | 2026082500–2026102700 | 670 | 1180 | 83 |
+| 2026122101 | 669 | 1188 | 83 |
+
+In `2026122101`, the lane builder at `0x449DB0` passes the FX flag to `0x4DBBC0`, which stores it at ButtonNote +24. The manual chip and hold routines at `0x4D6870` and `0x4D6B90` use the lookup at `0x4D74E0`. The score callback at `0x4ECE40` reads the secondary gauge interface at operand +537 and calls slot 18. Each 12-byte gauge history entry now stores its failure flag at +8. Resetting a gauge must leave that byte zero even above the clear threshold.
 
 These checks cover the supplied binaries only. When reviewing a new build, follow the table selection through the constructor and check its destination field independently from the callback signature. Verify the signed delta and hold point index in the result producer, then test the overlay during play.

@@ -25,6 +25,11 @@ void result_layout_tests() {
     layout={};
     layout.gauge_stride+=4;
     check(!layout.valid(),"gauge overlaps result tail");
+    layout={};
+    layout.hash_base=0;
+    check(layout.valid(),"hash-free result prefix rejected");
+    layout.gauge_base=layout.difficulty;
+    check(!layout.valid(),"gauge overlaps difficulty in a hash-free result");
 }
 void catalog_tests() {
     check(!profiles().empty(),"no compiled profiles");

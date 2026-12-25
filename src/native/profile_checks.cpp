@@ -76,9 +76,11 @@ void check_profile(const Image& image,const FixedProfile& p) {
     method(t.post_events,1,t.posteffect_event,"posteffect_event");
     method(t.knob_note_vtable,5,t.knob_render,"knob_render");
     method(t.input_check_vtable,1,t.input_check_update,"input_check_update");
-    method(t.judgment_gauge_vtable,17,t.gauge_failed,"gauge_failed");
+    method(t.judgment_gauge_vtable,p.gauge.failed_slot,t.gauge_failed,"gauge_failed");
     const auto operand=static_cast<std::size_t>(t.judgment_event.rva)+t.judgment_gauge_operand;
-    if(t.judgment_gauge_operand<3 || !image.has(operand-3,7,Access::Code) ||
+    if(t.judgment_gauge_operand<10 || !image.has(operand-10,14,Access::Code) ||
+       std::memcmp(image.bytes.data()+operand-10,"\x48\x8b\x90",3) ||
+       read<std::uint32_t>(image.bytes,operand-7)!=p.gauge.failed_slot*sizeof(std::uintptr_t) ||
        std::memcmp(image.bytes.data()+operand-3,"\x4c\x8d\x05",3) ||
        static_cast<std::int64_t>(operand)+4+read<std::int32_t>(image.bytes,operand)!=t.judgment_gauge_vtable.rva)
         throw std::runtime_error("judgment_gauge_operand: secondary gauge interface mismatch");

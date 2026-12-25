@@ -30,6 +30,7 @@ struct FixedProfile {
     Points points;
     WorldLayout world;
     ResultLayout result;
+    GaugeLayout gauge{};
     bool chart_gauge_gain{},direct_stage_data{};
     CameraDefaults camera;
     song_visuals::Layout visuals(std::uintptr_t base) const;

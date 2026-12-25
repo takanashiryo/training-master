@@ -82,6 +82,7 @@ FixedProfile scan(HMODULE module,const Image& image,std::string_view version,Ove
     const auto automatic=training::autoplay_discovery::resolve(module);
     if(!automatic) issues.push_back(automatic.error);
     const auto& layout=automatic.layout;
+    p.gauge=layout.gauge;
 #define TM_FEATURE(name, kind, member) t.name.rva=relative(layout.member,image.base);
 #define TM_OFFSET(name, member) t.name=layout.member;
 #include "native/feature_symbols.inc"
@@ -155,6 +156,7 @@ void write_profile(std::ostream& out,const FixedProfile& p,const Issues& issues)
        <<"        .stride="<<r.stride<<", .tag="<<r.tag<<", .excluded="<<r.excluded<<", .challenge_present="<<r.challenge_present<<",\n"
        <<"        .fixed_timed_limit="<<r.fixed_timed_limit<<", .tail_shift="<<r.tail_shift<<", .options_size="<<r.options_size<<",\n"
        <<"        .difficulty="<<r.difficulty<<", .hash_base="<<r.hash_base<<", .gauge_base="<<r.gauge_base<<", .gauge_stride="<<r.gauge_stride<<",\n    },\n"<<std::boolalpha
+       <<"    .gauge={.failed_slot="<<p.gauge.failed_slot<<", .has_clear_flag="<<p.gauge.has_clear_flag<<"},\n"
        <<"    .chart_gauge_gain="<<p.chart_gauge_gain<<",\n    .direct_stage_data="<<p.direct_stage_data<<",\n"
        <<std::showpoint<<std::setprecision(std::numeric_limits<float>::max_digits10)
        <<"    .camera={"<<c.angle<<"f,{"<<c.center[0]<<','<<c.center[1]<<"},{"

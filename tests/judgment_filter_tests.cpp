@@ -22,7 +22,8 @@ int main() {
     check(!allowed(region,9.99f,10,true,10,true) && !allowed(region,20.01f,20,true,20,true),"buffer song time blocked");
     check(!allowed(region,10.01f,9.99f,true,10.01f,true),"buffer note must not create a late miss inside selection");
     check(!allowed(region,10.01f,10,true,9.99f,true),"early press from buffer must be excluded");
-    std::array<Ptr,18> player_secondary{}; player_secondary[17]=reinterpret_cast<Ptr>(&failed);
+    unsigned failed_slot=17;
+    std::array<Ptr,19> player_secondary{}; player_secondary[failed_slot]=reinterpret_cast<Ptr>(&failed);
     std::array<Ptr,1> primary{};
     std::array<Ptr,2> player{reinterpret_cast<Ptr>(primary.data()),reinterpret_cast<Ptr>(player_secondary.data())};
     const Ptr player_ptr=reinterpret_cast<Ptr>(player.data());
@@ -37,7 +38,7 @@ int main() {
     const auto context_ptr=reinterpret_cast<Ptr>(&context),note=reinterpret_cast<Ptr>(&note_ptr),rec=reinterpret_cast<Ptr>(result.data());
     unsigned char out=9; const auto output=reinterpret_cast<Ptr>(&out); bool suppressed{};
     auto run=[&](float current,float judge) { return dispatch(original,context_ptr,output,note,rec,judge,current,region,player_ptr,
-        reinterpret_cast<Ptr>(primary.data()),failed,&suppressed); };
+        reinterpret_cast<Ptr>(primary.data()),failed,failed_slot,&suppressed); };
     put(point.data(),0,10.f); all_failed=false;
     check(run(9.f,9.f)==output && suppressed && calls==0 && out==0,"lead-in must not update score or gauge");
     all_failed=true; check(run(21.f,21.f)==output && suppressed && calls==0 && out==1,"tail must preserve native all-failed result");
@@ -49,6 +50,12 @@ int main() {
     check(run(10.01f,10.01f)==output && suppressed && calls==1,"buffer note cannot create late result inside");
     context=0;
     check(run(9.f,9.f)==output && !suppressed && calls==2 && out==7,"invalid context fails open without altering game behavior");
+    context=player_ptr;
+    failed_slot=18;
+    check(run(9.f,9.f)==output && !suppressed && calls==3,"mismatched gauge slot must preserve the original callback");
+    player_secondary[17]=0;
+    player_secondary[18]=reinterpret_cast<Ptr>(&failed);
+    check(run(9.f,9.f)==output && suppressed && calls==3 && out==0,"updated gauge slot must suppress buffer judgments");
     std::cout<<"Loop judgment filter scenarios passed\n"; return 0;
  } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }

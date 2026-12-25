@@ -120,7 +120,8 @@ bool Controller::reset_models(const Binding& b) {
                 (at<unsigned char>(p,132)?at<float>(p,128):at<float>(p,56));
             if(active_) at<std::uint64_t>(p,128)=primary?(std::bit_cast<std::uint32_t>(hp)|(std::uint64_t{1}<<32)):0;
             auto& v=at<Vector>(p,0);
-            at<Record>(v.begin,0)={0.f,hp,static_cast<unsigned char>(hp>=at<float>(p,60)),0,{}};
+            const bool clear=layout_.gauge.has_clear_flag && hp>=at<float>(p,60);
+            at<Record>(v.begin,0)={0.f,hp,static_cast<unsigned char>(clear),0,{}};
             v.end=v.begin+12;
         }
         return true;

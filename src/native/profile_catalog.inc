@@ -15,3 +15,4 @@
 #include "native/profiles/profile_6aa256e6_007ad708.inc" // 2026091500
 #include "native/profiles/profile_6ac4e43b_007ad8d8.inc" // 2026101300
 #include "native/profiles/profile_6adae954_007c5308.inc" // 2026102700
+#include "native/profiles/profile_6b2265ba_007f0918.inc" // 2026122101

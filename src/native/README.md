@@ -39,6 +39,8 @@ Pass additional `name=value` arguments to regenerate a candidate with selected c
 
 The field names are listed in [profile_symbols.inc](profile_symbols.inc) and [feature_symbols.inc](feature_symbols.inc), plus `knob_note_vtable` and `knob_render`. Edit the named world and result fields, capability flags and camera defaults directly in the draft. Keep zero RVAs only for the explicitly absent interfaces of that build. Resolve all review notes before removing `#error`. Compare the new draft with any earlier manual corrections before accepting it.
 
+For `2026122101`, the offline scanner recovers only part of the build. Use the [reviewed profile](profiles/profile_6b2265ba_007f0918.inc) for comparison. The result prefix copy at `0x37D310` contains empty vectors and a shared pointer in a practice record. Set `hash_base=0` to omit the old inline hash table. The copy at `0x37D1D0` starts the gauge array at byte 696 and the record tail at byte 1524. The append routine advances by 1552 bytes. Check the [gauge history and callback](judgement-monitor.md#offline-compatibility) together when reviewing a later build.
+
 1. Save the reviewed file as `src/native/profiles/profile_<timestamp>_<entry>.inc`.
 2. For a new build, add one `#include "native/profiles/profile_<timestamp>_<entry>.inc"` to [profile_catalog.inc](profile_catalog.inc). For an existing build, edit its own file.
 3. Rebuild the DLL and the verification executable. The verifier uses the same [hook list](game_hooks.inc) and fixed table as the plugin. It creates hooks without enabling them or running game code.

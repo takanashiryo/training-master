@@ -35,12 +35,12 @@ Times event_times(Ptr note,Ptr result,float judge_time,float song_time) {
     } __except(EXCEPTION_EXECUTE_HANDLER) { return {}; }
     return times;
 }
-bool skip(Ptr context,Ptr output,Ptr player,Ptr vtable,Failed failed) {
+bool skip(Ptr context,Ptr output,Ptr player,Ptr vtable,Failed failed,unsigned failed_slot) {
     __try {
         if(!context || !output || !player || !vtable || !failed || read<Ptr>(context,0)!=player ||
            read<Ptr>(player,0)!=vtable) return false;
         const auto secondary=read<Ptr>(player,8);
-        if(!secondary || read<Ptr>(secondary,136)!=reinterpret_cast<Ptr>(failed)) return false;
+        if(!secondary || read<Ptr>(secondary,failed_slot*sizeof(Ptr))!=reinterpret_cast<Ptr>(failed)) return false;
         *reinterpret_cast<unsigned char*>(output)=failed(player+8)?1:0;
         return true;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
@@ -52,12 +52,12 @@ bool allowed(Region region,float song_time,float note_time,bool have_note,float 
     return inside(song_time) && (!have_note || inside(note_time)) && (!have_press || inside(press_time));
 }
 Ptr dispatch(Event original,Ptr context,Ptr output,Ptr note,Ptr result,float judge_time,
-             float song_time,Region region,Ptr player,Ptr vtable,Failed failed,bool* suppressed) {
+             float song_time,Region region,Ptr player,Ptr vtable,Failed failed,unsigned failed_slot,bool* suppressed) {
     if(suppressed) *suppressed=false;
     if(region.active) {
         const auto times=event_times(note,result,judge_time,song_time);
         if(!allowed(region,song_time,times.note,times.has_note,times.press,times.has_press) &&
-           skip(context,output,player,vtable,failed)) {
+           skip(context,output,player,vtable,failed,failed_slot)) {
             if(suppressed) *suppressed=true;
             return output;
         }

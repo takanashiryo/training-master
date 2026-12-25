@@ -477,32 +477,44 @@ Result resolve_impl(HMODULE module) {
         visuals.present=reinterpret_cast<song_visuals::PostRender>(reinterpret_cast<std::uintptr_t>(image.base+f.begin));
     }
     if(presenters!=1) visuals.present=nullptr;
+    struct Callback {
+        std::string_view guard;
+        std::uint32_t operand;
+        native::GaugeLayout gauge;
+    };
+    static constexpr Callback callbacks[]={
+        {judgment_old,569,{}},
+        {judgment_new,539,{}},
+        {judgment_20261221,537,{.failed_slot=18,.has_clear_flag=false}},
+    };
     unsigned judgment_matches=0;
     for(const auto f:image.functions) {
-        const std::string_view guard=f.end-f.begin==670?judgment_new:
-            f.end-f.begin==708?judgment_old:std::string_view{};
-        if(guard.empty() || !clean_entry(image,f) || !matches_guard(f.begin,guard)) continue;
+        const Callback* callback=nullptr;
+        for(const auto& candidate:callbacks) {
+            if(f.end-f.begin==candidate.guard.size()/2 && clean_entry(image,f) && matches_guard(f.begin,candidate.guard)) {
+                callback=&candidate;
+                break;
+            }
+        }
+        if(!callback) continue;
         const auto disp=image.read<std::int32_t>(f.begin+205);
         const auto target=static_cast<std::int64_t>(f.begin)+209+disp;
         if(target<0 || target>=image.size || !image.in_region(static_cast<std::uint32_t>(target),1,true)) continue;
         ++judgment_matches;
         layout.judgment_event=reinterpret_cast<std::uintptr_t>(image.base+f.begin);
         layout.judgment_gauge=reinterpret_cast<std::uintptr_t>(image.base+target);
-        // The two reviewed callbacks load the secondary gauge interface at
-        // different instruction offsets. Preserve the actual operand per build.
-        for(const auto offset:{539u,569u}) {
-            const auto at=f.begin+offset;
-            if(image.base[at-3]!=0x4c || image.base[at-2]!=0x8d || image.base[at-1]!=0x05) continue;
-            const auto table=static_cast<std::int64_t>(at)+4+image.read<std::int32_t>(at);
-            if(table<=0 || table>=image.size || !image.in_region(static_cast<std::uint32_t>(table),144,false)) continue;
-            layout.judgment_gauge_operand=offset;
-            layout.judgment_gauge_vtable=reinterpret_cast<std::uintptr_t>(image.base+table);
-            break;
-        }
+        const auto at=f.begin+callback->operand;
+        const auto table=static_cast<std::int64_t>(at)+4+image.read<std::int32_t>(at);
+        const auto bytes=(callback->gauge.failed_slot+1)*sizeof(std::uintptr_t);
+        if(table<=0 || table>=image.size || !image.in_region(static_cast<std::uint32_t>(table),bytes,false)) continue;
+        layout.gauge=callback->gauge;
+        layout.judgment_gauge_operand=callback->operand;
+        layout.judgment_gauge_vtable=reinterpret_cast<std::uintptr_t>(image.base+table);
     }
     if(judgment_matches!=1) {
         layout.judgment_event=layout.judgment_gauge=layout.judgment_gauge_vtable=0;
         layout.judgment_gauge_operand=0;
+        layout.gauge={};
     }
     // Native option wrapper: option index 79 (EARLY/LATE palette), with a
     // default of 2. Full wrapper + accessor bodies, both calls and RTTI names
